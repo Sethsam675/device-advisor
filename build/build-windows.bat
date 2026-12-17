@@ -15,8 +15,7 @@ if errorlevel 1 goto :err
 echo.
 echo === Building DeviceAdvisor.exe ===
 REM --add-data bundles the web app inside the exe (served from memory on launch).
-REM Add  --icon build\icon.ico  here once you have an icon file.
-python -m PyInstaller --onefile --name DeviceAdvisor --add-data "index.html;." agent\device-agent.py
+python -m PyInstaller --onefile --name DeviceAdvisor --icon build\icon.ico --add-data "index.html;." agent\device-agent.py
 if errorlevel 1 goto :err
 
 echo.

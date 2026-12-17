@@ -45,11 +45,11 @@ For a proper Start-Menu + desktop install:
 2. Open `build\installer.iss` in Inno Setup and click **Compile** (or run `ISCC.exe installer.iss`).
 3. Output: **`build\Output\DeviceAdvisorSetup.exe`** — give this to each technician.
 
-## Icon (optional)
+## Icon
 
-To give the exe/installer an icon, add an `icon.ico` in `build\`, then:
-- add `--icon build\icon.ico` to the PyInstaller line in `build-windows.bat`, and
-- add `SetupIconFile=icon.ico` under `[Setup]` in `installer.iss`.
+A Tech Revive icon (`build\icon.ico`) is included and already wired into both the exe build
+(`--icon`) and the installer (`SetupIconFile`). To use your own, just replace `build\icon.ico` with
+your own `.ico` of the same name (`icon-preview.png` shows the current one).
 
 ## Notes
 

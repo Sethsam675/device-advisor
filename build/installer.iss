@@ -23,6 +23,7 @@ OutputBaseFilename=DeviceAdvisorSetup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=icon.ico
 ; Use a non-admin install location if you prefer per-user:
 ; PrivilegesRequiredOverridesAllowed=dialog
 
