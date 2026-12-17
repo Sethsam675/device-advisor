@@ -119,6 +119,23 @@
       <div class="log" id="log" style="margin-top:12px">Ready.</div>
     </div>
 
+    <div class="card" id="agentCard">
+      <h2>Local agent <span class="badge b-bad" id="agentStatus">not connected</span></h2>
+      <p class="muted small">Optional. If you’re running the Device Advisor agent on this PC, it adds
+      Fastboot variables, Qualcomm EDL (9008), MediaTek BROM/Preloader and Unisoc detection, plus full
+      ADB properties. See the Help tab to start it.</p>
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:1;min-width:220px">
+          <label>Agent URL</label>
+          <input id="agentUrl" value="http://127.0.0.1:8765" />
+        </div>
+        <button class="btn-ghost" id="agentProbe">Connect agent</button>
+        <button class="btn-ghost" id="agentScan" disabled>Scan via agent</button>
+      </div>
+      <div id="agentInfo" class="small muted" style="margin-top:8px"></div>
+      <div id="agentResult" style="margin-top:10px"></div>
+    </div>
+
     <div class="card hide" id="deviceCard">
       <h2>2 · Detected device</h2>
       <div class="kv" id="deviceKv"></div>
@@ -264,11 +281,21 @@
       screen, because USB descriptors are always exposed. That’s enough to pick the right tool. Deep reads
       (ADB getprop, Fastboot getvar) add detail when the phone is in those modes.</div>
 
-      <h3>Phase 2 — local agent (later)</h3>
-      <p class="small">A browser can’t reach Qualcomm EDL firehose or MediaTek BROM payload operations.
-      When you’re ready, a small helper app (Node or Python) running on each tech’s PC can wrap
-      <code>adb</code>, <code>fastboot</code> and EDL/BROM libraries and feed this same interface. The app is
-      built so that layer can be added without changing the scan/recommend/jobs flow.</p>
+      <h3>Phase 2 — local agent (included)</h3>
+      <p class="small">A browser can’t reach Qualcomm EDL firehose or MediaTek BROM payload operations,
+      and can’t always run <code>adb</code>/<code>fastboot</code>. The included
+      <code>agent/device-agent.py</code> runs on the tech’s PC and adds Fastboot variables, full ADB
+      properties, and USB-mode detection for Qualcomm EDL (9008), MediaTek BROM/Preloader and Unisoc.
+      It is read-only — it detects, it doesn’t unlock.</p>
+      <ol class="small">
+        <li>Install Android platform-tools so <code>adb</code> and <code>fastboot</code> are on PATH.</li>
+        <li>Run <code>python3 agent/device-agent.py</code> (needs Python 3.8+).</li>
+        <li>Either open <code>http://127.0.0.1:8765/</code> (the app served locally — simplest, no browser
+        blocking), or keep using the GitHub Pages site and set the <b>Agent URL</b> on the Scan tab to
+        <code>http://127.0.0.1:8765</code>, then click <b>Connect agent</b>.</li>
+      </ol>
+      <p class="small muted">A browser may block an HTTPS page from calling <code>http://127.0.0.1</code>.
+      If “Connect agent” fails, open the app directly from the agent URL — same origin, no blocking.</p>
 
       <h2>Deploy to your GitHub Pages</h2>
       <ol class="small">
@@ -519,12 +546,12 @@ function renderDevice(){
   const d=detected;
   const kv=document.getElementById("deviceKv");
   kv.innerHTML = [
-    ["Brand (from USB ID)", d.brandGuess],
+    ["Brand", esc(d.brandGuess)],
     ["Model / product", esc(d.model)],
     ["Manufacturer string", esc(d.manufacturer)],
     ["Serial", esc(d.serial)],
-    ["USB ID", hex(d.vid)+" : "+hex(d.pid)],
-    ["Likely chipset", d.chipGuess==="auto"?"unknown (confirm below)":d.chipGuess]
+    ["USB ID", d.vid!=null ? (hex(d.vid)+" : "+hex(d.pid)) : (d.mode&&d.mode.id==="adb"?"(via ADB)":d.mode&&d.mode.id==="fastboot"?"(via Fastboot)":"—")],
+    ["Likely chipset", (!d.chipGuess||d.chipGuess==="auto")?"unknown (confirm below)":d.chipGuess]
   ].map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("");
   document.getElementById("modeBadges").innerHTML =
     `<span class="badge ${d.mode.cls}">${d.mode.label}</span>`;
@@ -622,6 +649,81 @@ document.getElementById("advBtn").addEventListener("click", async ()=>{
     log("Tip: the phone must be in ADB (USB-debugging) mode. If the external library API changed, update the esm.sh version pin in the source (see Help).");
   }
 });
+
+/* ---------------- local agent (phase 2) ---------------- */
+let agentBase = null;
+const $ = id => document.getElementById(id);
+
+$("agentProbe").addEventListener("click", async ()=>{
+  const url = $("agentUrl").value.replace(/\/+$/,"");
+  $("agentInfo").textContent = "Probing "+url+" …";
+  try{
+    const r = await fetch(url+"/api/ping");
+    const j = await r.json();
+    agentBase = url;
+    $("agentStatus").textContent = "connected";
+    $("agentStatus").className = "badge b-ok";
+    $("agentScan").disabled = false;
+    $("agentInfo").innerHTML = `Agent v${esc(j.version)} on ${esc(j.platform)} · adb: `+
+      (j.tools.adb?'<span class="badge b-ok">yes</span>':'<span class="badge b-bad">no</span>')+
+      ` · fastboot: `+
+      (j.tools.fastboot?'<span class="badge b-ok">yes</span>':'<span class="badge b-bad">no</span>');
+  }catch(e){
+    agentBase = null;
+    $("agentStatus").textContent = "not connected";
+    $("agentStatus").className = "badge b-bad";
+    $("agentScan").disabled = true;
+    $("agentInfo").innerHTML = "Couldn’t reach the agent. Make sure it’s running (Help tab). "+
+      "Note: a browser may block an <b>https</b> page from calling <code>http://127.0.0.1</code> — "+
+      "if so, open the app directly from the agent’s URL instead (same origin, no blocking).";
+  }
+});
+
+$("agentScan").addEventListener("click", async ()=>{
+  if(!agentBase) return;
+  $("agentResult").innerHTML = '<span class="muted small">Scanning…</span>';
+  try{
+    const r = await fetch(agentBase+"/api/scan");
+    const j = await r.json();
+    const devs = j.devices||[];
+    if(!devs.length){ $("agentResult").innerHTML = '<p class="muted small">No devices detected. Plug one in and rescan.</p>'; return; }
+    $("agentResult").innerHTML = devs.map((d,i)=>`
+      <div class="tool">
+        <h4>${esc(d.brand||"Unknown")} ${esc(d.model||"")}
+          <span class="badge b-info">${esc(d.mode_label||d.mode)}</span></h4>
+        <div class="meta">${d.serial?('serial '+esc(d.serial)+' · '):''}${(d.chipset&&d.chipset!=='auto')?('chipset '+esc(d.chipset)):''}${d.android?(' · Android '+esc(d.android)):''}</div>
+        <button class="btn-primary btn-sm" data-use="${i}">Use for recommendation</button>
+      </div>`).join("");
+    $("agentResult").querySelectorAll("[data-use]").forEach(b=>b.addEventListener("click",()=>{
+      useAgentDevice(devs[Number(b.dataset.use)]);
+    }));
+  }catch(e){
+    $("agentResult").innerHTML = '<p class="muted small">Scan failed: '+esc(e.message)+'</p>';
+  }
+});
+
+function badgeClassForMode(mode){
+  if(mode==="adb") return "b-ok";
+  if(mode==="fastboot") return "b-warn";
+  if(mode==="edl" || (mode&&mode.indexOf("mtk")===0) || mode==="unisoc") return "b-info";
+  return "b-ok";
+}
+function useAgentDevice(dev){
+  detected = {
+    brandGuess: dev.brand || "Unknown",
+    model: dev.model || "—",
+    serial: dev.serial || "—",
+    manufacturer: dev.brand || "—",
+    mode: { id: dev.mode, label: dev.mode_label||dev.mode, cls: badgeClassForMode(dev.mode) },
+    chipGuess: dev.chipset || "auto",
+    vid: (dev.raw && dev.raw.vid) ? parseInt(dev.raw.vid,16) : null,
+    pid: (dev.raw && dev.raw.pid) ? parseInt(dev.raw.pid,16) : null
+  };
+  renderDevice();
+  if(dev.android) $("androidVer").value = dev.android;
+  log("Loaded "+(dev.brand||"device")+" from agent ("+(dev.mode_label||dev.mode)+").");
+  $("deviceCard").scrollIntoView({behavior:"smooth", block:"start"});
+}
 
 /* ---------------- recommendation ---------------- */
 document.getElementById("recommendBtn").addEventListener("click", ()=>{

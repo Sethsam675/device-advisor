@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""
+Tech Revive Developers - Device Advisor : Local Agent (Phase 2)
+================================================================
+
+A small, READ-ONLY detection helper that runs on a technician's PC and gives
+the Device Advisor web app the device information a browser cannot reach on
+its own:
+
+  * Fastboot variables        (via the `fastboot` binary)
+  * Full ADB properties       (via the `adb` binary)
+  * Qualcomm EDL (9008) mode   (via USB enumeration)
+  * MediaTek BROM / Preloader  (via USB enumeration, vendor 0e8d)
+  * Unisoc / SPD download mode (via USB enumeration, vendor 1782)
+
+It exposes a tiny JSON API on 127.0.0.1 (localhost only) and can also serve
+the Device Advisor web page from the same origin, which avoids any browser
+CORS / mixed-content issues.
+
+SCOPE / SAFETY
+--------------
+This agent ONLY DETECTS devices. It does not flash, erase, bypass, or unlock
+anything. It shells out to the standard Google platform-tools (`adb`,
+`fastboot`) for read commands and lists USB devices using the operating
+system's own tools. Use it only on devices you own or are authorised to
+service.
+
+REQUIREMENTS
+------------
+  * Python 3.8+
+  * (Optional) Android platform-tools on PATH for `adb` / `fastboot` reads.
+    Without them, USB-mode detection (EDL / BROM / Preloader / fastboot by ID)
+    still works.
+
+USAGE
+-----
+  python3 device-agent.py                 # serve on http://127.0.0.1:8765
+  python3 device-agent.py --port 9000     # choose a port
+  python3 device-agent.py --webroot ..    # serve index.html from parent folder
+
+Then either:
+  * open  http://127.0.0.1:8765/  (the web app, served locally, full features), or
+  * open your GitHub Pages site and point its "Agent URL" at http://127.0.0.1:8765
+"""
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "1.0.0"
+DEFAULT_PORT = 8765
+
+# ---- USB vendor IDs (brand) --------------------------------------------------
+VENDORS = {
+    0x04e8: "Samsung", 0x18d1: "Google / Android", 0x12d1: "Huawei / Honor",
+    0x2717: "Xiaomi", 0x22d9: "OPPO / Realme / OnePlus", 0x2a70: "OnePlus",
+    0x2d95: "Vivo", 0x22b8: "Motorola", 0x1004: "LG", 0x0fce: "Sony",
+    0x0bb4: "HTC", 0x0b05: "Asus", 0x19d2: "ZTE", 0x17ef: "Lenovo",
+    0x2e04: "Nokia / HMD", 0x05c6: "Qualcomm", 0x0e8d: "MediaTek",
+    0x1782: "Spreadtrum / Unisoc", 0x29a9: "Transsion (Tecno/Infinix/itel)",
+}
+
+# ---- ro.board.platform / hardware -> chipset family -------------------------
+QUALCOMM_PLATFORMS = {
+    "msmnile", "kona", "lahaina", "taro", "kalama", "pineapple", "bengal",
+    "holi", "trinket", "sdm660", "sdm845", "lito", "atoll", "sm6150", "parrot",
+}
+def chipset_from_platform(platform_str, hardware_str):
+    s = (platform_str or "").lower() + " " + (hardware_str or "").lower()
+    if s.startswith("mt") or "mt65" in s or "mt67" in s or "mt68" in s or "mediatek" in s:
+        return "mediatek"
+    if "exynos" in s or "universal" in s or "s5e" in s:
+        return "exynos"
+    if "kirin" in s or "hi36" in s or "hi stes" in s:
+        return "kirin"
+    if s.strip().startswith("ums") or s.strip().startswith("sp") or "unisoc" in s or "spreadtrum" in s:
+        return "unisoc"
+    if "qcom" in s or "qualcomm" in s or any(p in s for p in QUALCOMM_PLATFORMS):
+        return "qualcomm"
+    if s.strip().startswith("mt"):
+        return "mediatek"
+    return "auto"
+
+
+def run(cmd, timeout=15):
+    """Run a command; never raise. Returns (returncode, stdout, stderr)."""
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout or "", p.stderr or ""
+    except FileNotFoundError:
+        return 127, "", "not found"
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout"
+    except Exception as e:  # pragma: no cover - defensive
+        return 1, "", str(e)
+
+
+def have(tool):
+    return shutil.which(tool) is not None
+
+
+# ---- USB enumeration (cross-platform, OS tools only) ------------------------
+def list_usb():
+    """Return a list of {vid, pid, name} for connected USB devices."""
+    system = platform.system()
+    devices = []
+    try:
+        if system == "Windows":
+            ps = ("Get-PnpDevice -PresentOnly | "
+                  "Where-Object {$_.InstanceId -like 'USB*'} | "
+                  "Select-Object -ExpandProperty InstanceId")
+            rc, out, _ = run(["powershell", "-NoProfile", "-Command", ps], timeout=20)
+            for m in re.finditer(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", out):
+                devices.append({"vid": int(m.group(1), 16), "pid": int(m.group(2), 16), "name": ""})
+        elif system == "Linux":
+            rc, out, _ = run(["lsusb"], timeout=10)
+            for line in out.splitlines():
+                m = re.search(r"ID\s+([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\s*(.*)", line)
+                if m:
+                    devices.append({"vid": int(m.group(1), 16), "pid": int(m.group(2), 16),
+                                    "name": m.group(3).strip()})
+        elif system == "Darwin":
+            rc, out, _ = run(["system_profiler", "SPUSBDataType"], timeout=25)
+            pid = vid = None
+            for line in out.splitlines():
+                mp = re.search(r"Product ID:\s*0x([0-9a-fA-F]+)", line)
+                mv = re.search(r"Vendor ID:\s*0x([0-9a-fA-F]+)", line)
+                if mp:
+                    pid = int(mp.group(1), 16)
+                if mv:
+                    vid = int(mv.group(1), 16)
+                    if pid is not None:
+                        devices.append({"vid": vid, "pid": pid, "name": ""})
+                        pid = vid = None
+    except Exception:
+        pass
+    # de-duplicate
+    seen, uniq = set(), []
+    for d in devices:
+        key = (d["vid"], d["pid"])
+        if key not in seen:
+            seen.add(key)
+            uniq.append(d)
+    return uniq
+
+
+def classify_usb(vid, pid):
+    """Return (mode_id, mode_label) for a raw USB vid/pid, or None if not a
+    recognised Android service mode."""
+    if vid == 0x05c6 and pid == 0x9008:
+        return "edl", "Qualcomm EDL (9008)"
+    if vid == 0x05c6 and pid in (0x900e, 0x9006):
+        return "edl", "Qualcomm EDL (%04x)" % pid
+    if vid == 0x0e8d and pid == 0x0003:
+        return "mtk-brom", "MediaTek BROM"
+    if vid == 0x0e8d and pid == 0x2000:
+        return "mtk-preloader", "MediaTek Preloader"
+    if vid == 0x0e8d:
+        return "mtk", "MediaTek service mode"
+    if vid == 0x1782:
+        return "unisoc", "Unisoc / SPD download"
+    return None
+
+
+# ---- adb ---------------------------------------------------------------------
+def adb_devices():
+    if not have("adb"):
+        return []
+    rc, out, _ = run(["adb", "devices"], timeout=10)
+    out_devs = []
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2:
+            out_devs.append({"serial": parts[0], "state": parts[1]})
+    return out_devs
+
+
+def adb_props(serial):
+    rc, out, _ = run(["adb", "-s", serial, "shell", "getprop"], timeout=20)
+    props = {}
+    for m in re.finditer(r"^\[(.+?)\]:\s*\[(.*?)\]\s*$", out, re.MULTILINE):
+        props[m.group(1)] = m.group(2)
+    return props
+
+
+# ---- fastboot ----------------------------------------------------------------
+def fastboot_devices():
+    if not have("fastboot"):
+        return []
+    rc, out, _ = run(["fastboot", "devices"], timeout=10)
+    devs = []
+    for line in out.splitlines():
+        parts = line.split()
+        if parts:
+            devs.append(parts[0])
+    return devs
+
+
+def fastboot_vars(serial=None):
+    cmd = ["fastboot"] + (["-s", serial] if serial else []) + ["getvar", "all"]
+    rc, out, err = run(cmd, timeout=20)
+    text = (out or "") + "\n" + (err or "")  # fastboot prints to stderr
+    vars_ = {}
+    for m in re.finditer(r"(?:\(bootloader\)\s*)?([\w\-.]+):\s*(.*)", text):
+        k, v = m.group(1).strip(), m.group(2).strip()
+        if k and k != "all":
+            vars_[k] = v
+    return vars_
+
+
+# ---- scan (normalised output the web app understands) -----------------------
+def scan():
+    found = []
+
+    # 1) adb devices (full props when authorised)
+    for d in adb_devices():
+        serial, state = d["serial"], d["state"]
+        if state == "device":
+            p = adb_props(serial)
+            found.append({
+                "source": "adb", "mode": "adb", "mode_label": "ADB (USB debugging)",
+                "brand": p.get("ro.product.manufacturer") or p.get("ro.product.brand") or "",
+                "model": p.get("ro.product.model") or "",
+                "serial": serial,
+                "android": p.get("ro.build.version.release") or "",
+                "security_patch": p.get("ro.build.version.security_patch") or "",
+                "chipset": chipset_from_platform(p.get("ro.board.platform"), p.get("ro.hardware")),
+                "chipset_raw": p.get("ro.board.platform") or p.get("ro.hardware") or "",
+                "raw": {k: p.get(k, "") for k in (
+                    "ro.product.manufacturer", "ro.product.model", "ro.product.device",
+                    "ro.build.version.release", "ro.build.version.security_patch",
+                    "ro.board.platform", "ro.hardware", "ro.product.cpu.abi")},
+            })
+        else:
+            found.append({
+                "source": "adb", "mode": "adb-" + state,
+                "mode_label": "ADB (%s)" % state, "serial": serial,
+                "brand": "", "model": "", "android": "", "chipset": "auto", "raw": {},
+            })
+
+    # 2) fastboot devices
+    for serial in fastboot_devices():
+        v = fastboot_vars(serial)
+        product = v.get("product", "")
+        found.append({
+            "source": "fastboot", "mode": "fastboot", "mode_label": "Fastboot / bootloader",
+            "brand": "", "model": product, "serial": serial,
+            "android": "", "unlocked": v.get("unlocked", ""),
+            "chipset": chipset_from_platform(product, ""),
+            "chipset_raw": product,
+            "raw": v,
+        })
+
+    # 3) raw USB modes adb/fastboot can't see (EDL / BROM / Preloader / Unisoc)
+    for u in list_usb():
+        cl = classify_usb(u["vid"], u["pid"])
+        if cl:
+            mode_id, mode_label = cl
+            chip = ("qualcomm" if mode_id == "edl"
+                    else "mediatek" if mode_id.startswith("mtk")
+                    else "unisoc" if mode_id == "unisoc" else "auto")
+            found.append({
+                "source": "usb", "mode": mode_id, "mode_label": mode_label,
+                "brand": VENDORS.get(u["vid"], "Unknown (0x%04x)" % u["vid"]),
+                "model": u.get("name", ""), "serial": "",
+                "android": "", "chipset": chip,
+                "chipset_raw": "", "raw": {"vid": "0x%04x" % u["vid"], "pid": "0x%04x" % u["pid"]},
+            })
+
+    return found
+
+
+# ---- HTTP server -------------------------------------------------------------
+class Handler(BaseHTTPRequestHandler):
+    webroot = None  # set at startup
+
+    def _cors(self):
+        origin = self.headers.get("Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "*")
+        # Private Network Access preflight (Chrome public-page -> localhost)
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self._cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/api/ping":
+            return self._json({
+                "agent": "tech-revive-device-advisor", "version": VERSION,
+                "platform": platform.system(), "python": platform.python_version(),
+                "tools": {"adb": have("adb"), "fastboot": have("fastboot")},
+            })
+        if path == "/api/scan":
+            try:
+                return self._json({"ok": True, "devices": scan()})
+            except Exception as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+        if path == "/api/usb":
+            return self._json({"ok": True, "usb": list_usb()})
+        # static files (optional)
+        if self.webroot:
+            return self._serve_static(path)
+        return self._json({"error": "not found"}, 404)
+
+    def _serve_static(self, path):
+        if path == "/" or path == "":
+            path = "/index.html"
+        safe = os.path.normpath(path).lstrip("/\\")
+        full = os.path.join(self.webroot, safe)
+        if not os.path.abspath(full).startswith(os.path.abspath(self.webroot)):
+            return self._json({"error": "forbidden"}, 403)
+        if not os.path.isfile(full):
+            return self._json({"error": "not found"}, 404)
+        ctype = ("text/html" if full.endswith(".html")
+                 else "text/css" if full.endswith(".css")
+                 else "application/javascript" if full.endswith(".js")
+                 else "application/octet-stream")
+        try:
+            with open(full, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self._cors()
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except Exception as e:
+            self._json({"error": str(e)}, 500)
+
+    def log_message(self, fmt, *args):  # quieter console
+        sys.stderr.write("  %s - %s\n" % (self.address_string(), fmt % args))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Device Advisor local agent (read-only).")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--webroot", default=None,
+                    help="Folder to serve the web app from (default: parent of this script).")
+    args = ap.parse_args()
+
+    webroot = args.webroot
+    if webroot is None:
+        parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if os.path.isfile(os.path.join(parent, "index.html")):
+            webroot = parent
+    Handler.webroot = os.path.abspath(webroot) if webroot else None
+
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print("=" * 60)
+    print(" Tech Revive Device Advisor - Local Agent v%s" % VERSION)
+    print("=" * 60)
+    print(" Listening on   : http://127.0.0.1:%d" % args.port)
+    print(" adb present    : %s" % ("yes" if have("adb") else "NO (install platform-tools)"))
+    print(" fastboot present: %s" % ("yes" if have("fastboot") else "NO (install platform-tools)"))
+    if Handler.webroot:
+        print(" Serving web app: %s" % Handler.webroot)
+        print(" Open           : http://127.0.0.1:%d/" % args.port)
+    else:
+        print(" Web app        : not served here - set its Agent URL to the address above")
+    print(" (read-only detection; Ctrl+C to stop)")
+    print("=" * 60)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()
