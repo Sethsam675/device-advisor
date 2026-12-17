@@ -145,6 +145,11 @@
 
     <div class="card hide" id="jobSetupCard">
       <h2>3 · What does the customer need?</h2>
+      <div class="field">
+        <label>Model — type it for an exact match (locked phones don’t report it over USB)</label>
+        <input id="modelInput" placeholder="e.g. A04, SM-A045F, Redmi 9A, Spark" autocomplete="off" />
+        <div id="modelHint" class="small" style="margin-top:4px"></div>
+      </div>
       <div class="grid2">
         <div class="field">
           <label>Lock / service type</label>
@@ -259,6 +264,26 @@
           <button class="btn-primary btn-sm" id="saveDbBtn">Save database</button>
           <button class="btn-ghost btn-sm" id="cancelDbBtn">Cancel</button>
           <span class="muted small" id="dbErr"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Device models <span class="muted small" id="modelCount"></span></h2>
+      <p class="muted small">The model → chipset lookup used on the Scan tab. Add the models you see most
+      (especially Tecno / Infinix / itel variants). Each entry needs <code>name</code>, <code>chipset</code>
+      (mediatek / qualcomm / exynos / unisoc / kirin), optional <code>soc</code>, and <code>tokens</code>
+      — the things a tech might type (model code, short name), e.g. <code>["A04","SM-A045F"]</code>.</p>
+      <div class="toolbar">
+        <button class="btn-ghost btn-sm" id="editModelsBtn">✎ Edit as JSON</button>
+        <button class="btn-ghost btn-sm" id="resetModelsBtn">↺ Reset to starter</button>
+      </div>
+      <div id="modelsEdit" class="hide">
+        <textarea id="modelsText" rows="16"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn-primary btn-sm" id="saveModelsBtn">Save models</button>
+          <button class="btn-ghost btn-sm" id="cancelModelsBtn">Cancel</button>
+          <span class="muted small" id="modelsErr"></span>
         </div>
       </div>
     </div>
@@ -444,6 +469,75 @@ let currentDevice = null;      // WebUSB device
 let detected = {};             // {brandGuess, model, serial, mode, chipGuess, vid, pid}
 let db = LS.get("tr_db", null) || STARTER_DB.map(x=>({...x}));
 
+/* ---------------- device model → chipset database ----------------
+   Type a model and the app resolves its proper name + chipset.
+   Editable in the Tool database tab. Verify/extend from your own experience. */
+const STARTER_MODELS = [
+  {name:"Samsung Galaxy A03 Core", brand:"Samsung", chipset:"unisoc",   soc:"Unisoc SC9863A",            tokens:["A03CORE","SMA032","A032"]},
+  {name:"Samsung Galaxy A03",      brand:"Samsung", chipset:"unisoc",   soc:"Unisoc T606",               tokens:["A03","SMA035","A035"]},
+  {name:"Samsung Galaxy A03s",     brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio P35",        tokens:["A03S","SMA037","A037"]},
+  {name:"Samsung Galaxy A04",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio P35 (MT6765)",tokens:["A04","SMA045","A045"]},
+  {name:"Samsung Galaxy A04e",     brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio P35",        tokens:["A04E","SMA042","A042"]},
+  {name:"Samsung Galaxy A04s",     brand:"Samsung", chipset:"exynos",   soc:"Exynos 850",                tokens:["A04S","SMA047","A047"]},
+  {name:"Samsung Galaxy A05",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio G85",        tokens:["A05","SMA055","A055"]},
+  {name:"Samsung Galaxy A05s",     brand:"Samsung", chipset:"qualcomm", soc:"Snapdragon 680",            tokens:["A05S","SMA057","A057"]},
+  {name:"Samsung Galaxy A10",      brand:"Samsung", chipset:"exynos",   soc:"Exynos 7884",               tokens:["A10","SMA105","A105"]},
+  {name:"Samsung Galaxy A10s",     brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio P22",        tokens:["A10S","SMA107","A107"]},
+  {name:"Samsung Galaxy A11",      brand:"Samsung", chipset:"qualcomm", soc:"Snapdragon 450",            tokens:["A11","SMA115","A115"]},
+  {name:"Samsung Galaxy A12",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio P35",        tokens:["A12","SMA125","A125"]},
+  {name:"Samsung Galaxy A13",      brand:"Samsung", chipset:"exynos",   soc:"Exynos 850",                tokens:["A13","SMA135","A135"]},
+  {name:"Samsung Galaxy A13 5G",   brand:"Samsung", chipset:"mediatek", soc:"MediaTek Dimensity 700",    tokens:["A135G","SMA136","A136"]},
+  {name:"Samsung Galaxy A14",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio G80",        tokens:["A14","SMA145","A145"]},
+  {name:"Samsung Galaxy A14 5G",   brand:"Samsung", chipset:"mediatek", soc:"MediaTek Dimensity 700",    tokens:["A145G","SMA146","A146"]},
+  {name:"Samsung Galaxy A15",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio G99",        tokens:["A15","SMA155","A155"]},
+  {name:"Samsung Galaxy A20",      brand:"Samsung", chipset:"exynos",   soc:"Exynos 7884",               tokens:["A20","SMA205","A205"]},
+  {name:"Samsung Galaxy A21s",     brand:"Samsung", chipset:"exynos",   soc:"Exynos 850",                tokens:["A21S","SMA217","A217"]},
+  {name:"Samsung Galaxy A22",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio G80",        tokens:["A22","SMA225","A225"]},
+  {name:"Samsung Galaxy A23",      brand:"Samsung", chipset:"qualcomm", soc:"Snapdragon 680",            tokens:["A23","SMA235","A235"]},
+  {name:"Samsung Galaxy A32",      brand:"Samsung", chipset:"mediatek", soc:"MediaTek Helio G80",        tokens:["A32","SMA325","A325"]},
+  {name:"Samsung Galaxy A52",      brand:"Samsung", chipset:"qualcomm", soc:"Snapdragon 720G",           tokens:["A52","SMA525","A525"]},
+  {name:"Xiaomi Redmi 9A",         brand:"Xiaomi",  chipset:"mediatek", soc:"MediaTek Helio G25",        tokens:["REDMI9A"]},
+  {name:"Xiaomi Redmi 9C",         brand:"Xiaomi",  chipset:"mediatek", soc:"MediaTek Helio G35",        tokens:["REDMI9C"]},
+  {name:"Xiaomi Redmi 10A",        brand:"Xiaomi",  chipset:"mediatek", soc:"MediaTek Helio G25",        tokens:["REDMI10A"]},
+  {name:"Xiaomi Redmi 12C",        brand:"Xiaomi",  chipset:"mediatek", soc:"MediaTek Helio G85",        tokens:["REDMI12C"]},
+  {name:"Tecno Spark (MediaTek)",  brand:"Tecno",   chipset:"mediatek", soc:"MediaTek (varies by model)",tokens:["TECNOSPARK","SPARK"]},
+  {name:"Infinix Hot (MediaTek)",  brand:"Infinix", chipset:"mediatek", soc:"MediaTek (varies by model)",tokens:["INFINIXHOT"]},
+  {name:"itel (MediaTek)",         brand:"itel",    chipset:"mediatek", soc:"MediaTek (varies by model)",tokens:["ITEL"]}
+];
+let models = LS.get("tr_models", null) || STARTER_MODELS.map(x=>({...x}));
+
+function normModel(s){ return String(s||"").toUpperCase().replace(/[^A-Z0-9]/g,""); }
+function resolveModel(input){
+  const q = normModel(input);
+  if(q.length < 2) return null;
+  let best=null, bestLen=0;
+  for(const m of models){
+    for(const t of (m.tokens||[])){
+      const tn = normModel(t);
+      if(tn && q.includes(tn) && tn.length>bestLen){ best=m; bestLen=tn.length; }
+    }
+  }
+  return best;
+}
+function chipLabel(c){
+  return {mediatek:"MediaTek (MTK)", qualcomm:"Qualcomm", exynos:"Samsung Exynos",
+          unisoc:"Unisoc / SPD", kirin:"HiSilicon Kirin"}[c] || c;
+}
+function updateModelHint(){
+  const el = document.getElementById("modelInput"); if(!el) return;
+  const hint = document.getElementById("modelHint");
+  const m = resolveModel(el.value);
+  if(m){
+    hint.innerHTML = `<span class="badge b-ok">✓ ${esc(m.name)}</span> ${esc(m.soc||"")} · chipset → <b>${esc(chipLabel(m.chipset))}</b>`;
+    const cs = document.getElementById("chipset"); if(cs) cs.value = m.chipset;
+    const bo = document.getElementById("brandOverride"); if(bo && m.brand) bo.value = m.brand;
+  } else if(el.value.trim()){
+    hint.innerHTML = '<span class="muted">No exact match in the model list — set the chipset below manually, or add the model in the Tool database tab.</span>';
+  } else {
+    hint.innerHTML = '';
+  }
+}
+
 /* ---------------- logging ---------------- */
 const logEl = ()=>document.getElementById("log");
 function log(msg){ const el=logEl(); el.textContent += "\n"+msg; el.scrollTop=el.scrollHeight; }
@@ -568,6 +662,12 @@ function renderDevice(){
   // prefill job-setup guesses
   document.getElementById("chipset").value = d.chipGuess;
   document.getElementById("brandOverride").value = d.brandGuess.split(" (")[0].split(" /")[0];
+  const mi = document.getElementById("modelInput");
+  if(mi){
+    const dm = (d.deviceName && d.deviceName!=="—") ? d.deviceName : "";
+    if(dm && /\d/.test(dm) && !/android|mtp|composite|^unknown/i.test(dm)) mi.value = dm;
+    updateModelHint();
+  }
   document.getElementById("jobSetupCard").classList.remove("hide");
 }
 
@@ -737,11 +837,19 @@ function useAgentDevice(dev){
 }
 
 /* ---------------- recommendation ---------------- */
+document.getElementById("modelInput").addEventListener("input", updateModelHint);
+
 document.getElementById("recommendBtn").addEventListener("click", ()=>{
   const lock=document.getElementById("lockType").value;
   let chip=document.getElementById("chipset").value;
   const brand=(document.getElementById("brandOverride").value||detected.brandGuess||"").trim();
   const ver=document.getElementById("androidVer").value.trim();
+  const typedModel=(document.getElementById("modelInput").value||"").trim();
+  const modelResolved=resolveModel(typedModel) || resolveModel(detected.model);
+  if(modelResolved && (!chip || chip==="auto")){
+    chip = modelResolved.chipset;
+    const cs=document.getElementById("chipset"); if(cs && cs.value==="auto") cs.value = chip;
+  }
   const method=methodFor(chip, lock);
 
   // score tools
@@ -769,11 +877,17 @@ document.getElementById("recommendBtn").addEventListener("click", ()=>{
   const diffLabel = diff<=1?"Easy":diff===2?"Moderate":diff===3?"Advanced":"Expert / bench";
   const diffCls = diff<=2?"b-ok":diff===3?"b-warn":"b-bad";
 
+  const devName = modelResolved ? modelResolved.name
+    : typedModel ? ((brand?brand+" ":"")+typedModel)
+    : (detected.deviceName && detected.deviceName!=="—" ? detected.deviceName
+       : (detected.model && detected.model!=="—" ? (brand?brand+" "+detected.model:detected.model) : (brand||"—")));
+  const devSoc = modelResolved ? (modelResolved.soc||"") : "";
+
   document.getElementById("recSummary").innerHTML = `
     <div class="kv">
-      <div>Device</div><div>${esc(brand)} · ${esc(detected.model||"")}</div>
+      <div>Device</div><div>${esc(devName)}${devSoc?` <span class="muted">· ${esc(devSoc)}</span>`:""}</div>
       <div>Service</div><div>${lockLabel(lock)}</div>
-      <div>Chipset</div><div>${chip==="auto"?"unknown":chip}</div>
+      <div>Chipset</div><div>${(!chip||chip==="auto")?'<span class="muted">unknown — set it above</span>':esc(chipLabel(chip))}</div>
       <div>Service mode</div><div>${esc(method.mode)}</div>
       <div>Difficulty</div><div><span class="badge ${diffCls}">${diffLabel}</span></div>
       <div>Remote support</div><div>${needRemote?'<span class="badge b-warn">Likely needed — flag it</span>':'<span class="badge b-ok">Probably self-serve</span>'}</div>
@@ -902,6 +1016,7 @@ function renderDb(){
     <div class="small muted" style="margin-top:6px">Brands: ${esc(t.brands.join(", "))}</div>
     <div class="small" style="margin-top:4px">${esc(t.notes||"")}</div>
   </div>`).join("");
+  const mc=document.getElementById("modelCount"); if(mc) mc.textContent = "("+models.length+" models)";
 }
 document.getElementById("editDbBtn").addEventListener("click", ()=>{
   document.getElementById("dbText").value = JSON.stringify(db, null, 2);
@@ -926,6 +1041,30 @@ document.getElementById("saveDbBtn").addEventListener("click", ()=>{
 document.getElementById("resetDbBtn").addEventListener("click", ()=>{
   if(confirm("Reset the tool database to the researched starter list? Your edits will be lost.")){
     db=STARTER_DB.map(x=>({...x})); LS.set("tr_db", db); renderDb();
+  }
+});
+
+/* ---------------- device models view/edit ---------------- */
+document.getElementById("editModelsBtn").addEventListener("click", ()=>{
+  document.getElementById("modelsText").value = JSON.stringify(models, null, 2);
+  document.getElementById("modelsEdit").classList.remove("hide");
+  document.getElementById("modelsErr").textContent="";
+});
+document.getElementById("cancelModelsBtn").addEventListener("click", ()=>{
+  document.getElementById("modelsEdit").classList.add("hide");
+});
+document.getElementById("saveModelsBtn").addEventListener("click", ()=>{
+  try{
+    const parsed=JSON.parse(document.getElementById("modelsText").value);
+    if(!Array.isArray(parsed)) throw new Error("Top level must be a list [ ... ]");
+    models=parsed; LS.set("tr_models", models);
+    document.getElementById("modelsEdit").classList.add("hide");
+    renderDb(); updateModelHint();
+  }catch(e){ document.getElementById("modelsErr").textContent="Invalid JSON: "+e.message; }
+});
+document.getElementById("resetModelsBtn").addEventListener("click", ()=>{
+  if(confirm("Reset the device-model list to the starter list? Your edits will be lost.")){
+    models=STARTER_MODELS.map(x=>({...x})); LS.set("tr_models", models); renderDb(); updateModelHint();
   }
 });
 
