@@ -90,6 +90,13 @@ The agent binds to `127.0.0.1` only (not exposed on the network) and responds to
 
 ---
 
+## Package as a Windows app (.exe)
+
+The agent can be bundled into a single **`DeviceAdvisor.exe`** that includes the web app, starts the
+server, and opens the browser automatically — no Python needed on the technician's PC, works offline.
+Build it on a Windows machine with `build\build-windows.bat`, and optionally wrap it in a
+`DeviceAdvisorSetup.exe` installer with `build\installer.iss`. Full steps: [`build/README.md`](build/README.md).
+
 ## Project structure
 
 ```
@@ -97,6 +104,10 @@ device-advisor/
 ├── index.html            # the web app (Phase 1 + agent integration)
 ├── agent/
 │   └── device-agent.py   # Phase 2 local agent (read-only detection)
+├── build/                # Windows .exe + installer build kit
+│   ├── build-windows.bat
+│   ├── installer.iss
+│   └── README.md
 └── README.md
 ```
 

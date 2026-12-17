@@ -51,6 +51,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "1.0.0"
@@ -101,8 +103,26 @@ def run(cmd, timeout=15):
         return 1, "", str(e)
 
 
+def app_dir():
+    """Folder the app runs from (the exe's folder when frozen, else the script's)."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def tool_path(name):
+    """Resolve adb/fastboot: prefer a copy shipped beside the app (or in a
+    'platform-tools' subfolder next to it), else fall back to PATH."""
+    exe = name + (".exe" if os.name == "nt" else "")
+    for d in (app_dir(), os.path.join(app_dir(), "platform-tools")):
+        cand = os.path.join(d, exe)
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which(name)
+
+
 def have(tool):
-    return shutil.which(tool) is not None
+    return tool_path(tool) is not None
 
 
 # ---- USB enumeration (cross-platform, OS tools only) ------------------------
@@ -172,7 +192,7 @@ def classify_usb(vid, pid):
 def adb_devices():
     if not have("adb"):
         return []
-    rc, out, _ = run(["adb", "devices"], timeout=10)
+    rc, out, _ = run([tool_path("adb"), "devices"], timeout=10)
     out_devs = []
     for line in out.splitlines()[1:]:
         parts = line.split()
@@ -182,7 +202,7 @@ def adb_devices():
 
 
 def adb_props(serial):
-    rc, out, _ = run(["adb", "-s", serial, "shell", "getprop"], timeout=20)
+    rc, out, _ = run([tool_path("adb"), "-s", serial, "shell", "getprop"], timeout=20)
     props = {}
     for m in re.finditer(r"^\[(.+?)\]:\s*\[(.*?)\]\s*$", out, re.MULTILINE):
         props[m.group(1)] = m.group(2)
@@ -193,7 +213,7 @@ def adb_props(serial):
 def fastboot_devices():
     if not have("fastboot"):
         return []
-    rc, out, _ = run(["fastboot", "devices"], timeout=10)
+    rc, out, _ = run([tool_path("fastboot"), "devices"], timeout=10)
     devs = []
     for line in out.splitlines():
         parts = line.split()
@@ -203,7 +223,7 @@ def fastboot_devices():
 
 
 def fastboot_vars(serial=None):
-    cmd = ["fastboot"] + (["-s", serial] if serial else []) + ["getvar", "all"]
+    cmd = [tool_path("fastboot")] + (["-s", serial] if serial else []) + ["getvar", "all"]
     rc, out, err = run(cmd, timeout=20)
     text = (out or "") + "\n" + (err or "")  # fastboot prints to stderr
     vars_ = {}
@@ -356,14 +376,25 @@ def main():
     ap = argparse.ArgumentParser(description="Device Advisor local agent (read-only).")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--webroot", default=None,
-                    help="Folder to serve the web app from (default: parent of this script).")
+                    help="Folder to serve the web app from (default: auto-detected).")
+    ap.add_argument("--no-browser", action="store_true",
+                    help="Do not open the web app in a browser automatically.")
     args = ap.parse_args()
 
     webroot = args.webroot
     if webroot is None:
-        parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if os.path.isfile(os.path.join(parent, "index.html")):
-            webroot = parent
+        candidates = []
+        if getattr(sys, "frozen", False):
+            # PyInstaller onefile unpacks bundled data to _MEIPASS
+            candidates.append(getattr(sys, "_MEIPASS", app_dir()))
+            candidates.append(app_dir())
+        else:
+            candidates.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            candidates.append(os.path.dirname(os.path.abspath(__file__)))
+        for c in candidates:
+            if c and os.path.isfile(os.path.join(c, "index.html")):
+                webroot = c
+                break
     Handler.webroot = os.path.abspath(webroot) if webroot else None
 
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
@@ -380,6 +411,9 @@ def main():
         print(" Web app        : not served here - set its Agent URL to the address above")
     print(" (read-only detection; Ctrl+C to stop)")
     print("=" * 60)
+    url = "http://127.0.0.1:%d/" % args.port
+    if Handler.webroot and not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
