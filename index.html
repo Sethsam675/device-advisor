@@ -514,7 +514,8 @@ document.getElementById("connectBtn").addEventListener("click", async ()=>{
     const mode = detectMode(dev);
     const chip = chipFromDevice(dev, brand);
     detected = {
-      brandGuess: brand, model: dev.productName || "—", serial: dev.serialNumber || "—",
+      brandGuess: brand, deviceName: dev.productName || "", model: dev.productName || "—",
+      serial: dev.serialNumber || "—",
       mode, chipGuess: chip, vid, pid, manufacturer: dev.manufacturerName || "—"
     };
     log("Connected: "+brand+"  ["+hex(vid)+":"+hex(pid)+"]");
@@ -546,14 +547,21 @@ function hex(n){ return "0x"+n.toString(16).padStart(4,"0"); }
 function renderDevice(){
   const d=detected;
   const kv=document.getElementById("deviceKv");
-  kv.innerHTML = [
-    ["Brand", esc(d.brandGuess)],
-    ["Model / product", esc(d.model)],
+  const dn = (d.deviceName && d.deviceName!=="—") ? d.deviceName : null;
+  const rows = [
+    ["Device name", dn ? esc(dn)
+      : '<span class="muted">not exposed in this mode — turn on USB debugging, or use Scan via agent</span>'],
+    ["Brand", esc(d.brandGuess)]
+  ];
+  if(d.model && d.model!=="—" && d.model!==dn) rows.push(["Model", esc(d.model)]);
+  if(d.userName) rows.push(["Name set on phone", esc(d.userName)]);
+  rows.push(
     ["Manufacturer string", esc(d.manufacturer)],
     ["Serial", esc(d.serial)],
     ["USB ID", d.vid!=null ? (hex(d.vid)+" : "+hex(d.pid)) : (d.mode&&d.mode.id==="adb"?"(via ADB)":d.mode&&d.mode.id==="fastboot"?"(via Fastboot)":"—")],
     ["Likely chipset", (!d.chipGuess||d.chipGuess==="auto")?"unknown (confirm below)":d.chipGuess]
-  ].map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("");
+  );
+  kv.innerHTML = rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("");
   document.getElementById("modeBadges").innerHTML =
     `<span class="badge ${d.mode.cls}">${d.mode.label}</span>`;
   document.getElementById("deviceCard").classList.remove("hide");
@@ -690,9 +698,9 @@ $("agentScan").addEventListener("click", async ()=>{
     if(!devs.length){ $("agentResult").innerHTML = '<p class="muted small">No devices detected. Plug one in and rescan.</p>'; return; }
     $("agentResult").innerHTML = devs.map((d,i)=>`
       <div class="tool">
-        <h4>${esc(d.brand||"Unknown")} ${esc(d.model||"")}
+        <h4>${esc(d.brand||"Unknown")} ${esc(d.device_name||d.model||"")}
           <span class="badge b-info">${esc(d.mode_label||d.mode)}</span></h4>
-        <div class="meta">${d.serial?('serial '+esc(d.serial)+' · '):''}${(d.chipset&&d.chipset!=='auto')?('chipset '+esc(d.chipset)):''}${d.android?(' · Android '+esc(d.android)):''}</div>
+        <div class="meta">${d.user_name?('“'+esc(d.user_name)+'” · '):''}${d.serial?('serial '+esc(d.serial)+' · '):''}${(d.chipset&&d.chipset!=='auto')?('chipset '+esc(d.chipset)):''}${d.android?(' · Android '+esc(d.android)):''}</div>
         <button class="btn-primary btn-sm" data-use="${i}">Use for recommendation</button>
       </div>`).join("");
     $("agentResult").querySelectorAll("[data-use]").forEach(b=>b.addEventListener("click",()=>{
@@ -712,6 +720,8 @@ function badgeClassForMode(mode){
 function useAgentDevice(dev){
   detected = {
     brandGuess: dev.brand || "Unknown",
+    deviceName: dev.device_name || dev.model || "",
+    userName: dev.user_name || "",
     model: dev.model || "—",
     serial: dev.serial || "—",
     manufacturer: dev.brand || "—",

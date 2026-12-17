@@ -134,10 +134,13 @@ def list_usb():
         if system == "Windows":
             ps = ("Get-PnpDevice -PresentOnly | "
                   "Where-Object {$_.InstanceId -like 'USB*'} | "
-                  "Select-Object -ExpandProperty InstanceId")
+                  "ForEach-Object { $_.InstanceId + [char]9 + $_.FriendlyName }")
             rc, out, _ = run(["powershell", "-NoProfile", "-Command", ps], timeout=20)
-            for m in re.finditer(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", out):
-                devices.append({"vid": int(m.group(1), 16), "pid": int(m.group(2), 16), "name": ""})
+            for line in out.splitlines():
+                m = re.search(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", line)
+                if m:
+                    name = line.split("\t", 1)[1].strip() if "\t" in line else ""
+                    devices.append({"vid": int(m.group(1), 16), "pid": int(m.group(2), 16), "name": name})
         elif system == "Linux":
             rc, out, _ = run(["lsusb"], timeout=10)
             for line in out.splitlines():
@@ -160,14 +163,13 @@ def list_usb():
                         pid = vid = None
     except Exception:
         pass
-    # de-duplicate
-    seen, uniq = set(), []
+    # de-duplicate (prefer an entry that carries a friendly name)
+    merged = {}
     for d in devices:
         key = (d["vid"], d["pid"])
-        if key not in seen:
-            seen.add(key)
-            uniq.append(d)
-    return uniq
+        if key not in merged or (not merged[key]["name"] and d["name"]):
+            merged[key] = d
+    return list(merged.values())
 
 
 def classify_usb(vid, pid):
@@ -209,6 +211,25 @@ def adb_props(serial):
     return props
 
 
+def adb_setting(serial, scope, key):
+    """Read one Android 'settings' value; '' if unset/null."""
+    rc, out, _ = run([tool_path("adb"), "-s", serial, "shell", "settings", "get", scope, key], timeout=10)
+    v = (out or "").strip()
+    return "" if v.lower() in ("", "null") else v
+
+
+_MARKETNAME_KEYS = (
+    "ro.product.marketname", "ro.vendor.product.marketname", "ro.product.vendor.marketname",
+    "ro.config.marketing_name", "ro.product.odm.marketname",
+)
+def friendly_name(props):
+    """Best human-facing device name from props: marketing name, else model."""
+    for k in _MARKETNAME_KEYS:
+        if props.get(k):
+            return props[k]
+    return props.get("ro.product.model") or ""
+
+
 # ---- fastboot ----------------------------------------------------------------
 def fastboot_devices():
     if not have("fastboot"):
@@ -246,6 +267,9 @@ def scan():
             found.append({
                 "source": "adb", "mode": "adb", "mode_label": "ADB (USB debugging)",
                 "brand": p.get("ro.product.manufacturer") or p.get("ro.product.brand") or "",
+                "device_name": friendly_name(p),
+                "user_name": adb_setting(serial, "global", "device_name")
+                             or adb_setting(serial, "secure", "bluetooth_name"),
                 "model": p.get("ro.product.model") or "",
                 "serial": serial,
                 "android": p.get("ro.build.version.release") or "",
@@ -270,7 +294,7 @@ def scan():
         product = v.get("product", "")
         found.append({
             "source": "fastboot", "mode": "fastboot", "mode_label": "Fastboot / bootloader",
-            "brand": "", "model": product, "serial": serial,
+            "brand": "", "device_name": product, "model": product, "serial": serial,
             "android": "", "unlocked": v.get("unlocked", ""),
             "chipset": chipset_from_platform(product, ""),
             "chipset_raw": product,
@@ -288,7 +312,7 @@ def scan():
             found.append({
                 "source": "usb", "mode": mode_id, "mode_label": mode_label,
                 "brand": VENDORS.get(u["vid"], "Unknown (0x%04x)" % u["vid"]),
-                "model": u.get("name", ""), "serial": "",
+                "device_name": u.get("name", ""), "model": u.get("name", ""), "serial": "",
                 "android": "", "chipset": chip,
                 "chipset_raw": "", "raw": {"vid": "0x%04x" % u["vid"], "pid": "0x%04x" % u["pid"]},
             })
