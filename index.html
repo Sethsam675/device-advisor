@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Device Advisor — Tech Revive Developers</title>
+<style>
+  :root{
+    --bg:#0f1720; --panel:#16212e; --panel2:#1c2b3a; --line:#294056;
+    --txt:#e7eef5; --muted:#8aa0b4; --accent:#17b3a6; --accent2:#2d8cf0;
+    --ok:#36c08a; --warn:#e0a648; --bad:#e2574c; --chip:#0c3b40;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+       background:var(--bg);color:var(--txt);line-height:1.45;font-size:15px}
+  header{background:linear-gradient(135deg,#102230,#0c3b40);padding:16px 20px;
+         border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header .logo{width:38px;height:38px;border-radius:9px;background:var(--accent);
+         display:grid;place-items:center;font-weight:800;color:#042;font-size:18px}
+  header h1{font-size:17px;margin:0;font-weight:700}
+  header .sub{color:var(--muted);font-size:12px;margin-top:1px}
+  .wrap{max-width:1080px;margin:0 auto;padding:18px 16px 60px}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;flex-wrap:wrap}
+  .tab{padding:10px 16px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;
+       font-weight:600;font-size:14px;user-select:none}
+  .tab.active{color:var(--txt);border-bottom-color:var(--accent)}
+  .panel{display:none}.panel.active{display:block;animation:fade .2s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+        padding:18px;margin-bottom:16px}
+  .card h2{margin:0 0 4px;font-size:16px}
+  .card h3{margin:16px 0 8px;font-size:14px;color:var(--accent)}
+  .muted{color:var(--muted)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;cursor:pointer;border:none;border-radius:9px;padding:11px 18px;font-weight:700}
+  .btn-primary{background:var(--accent);color:#042}
+  .btn-primary:hover{filter:brightness(1.08)}
+  .btn-ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  .btn-ghost:hover{background:var(--panel2)}
+  .btn-sm{padding:7px 12px;font-size:13px}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input,select,textarea{font:inherit;background:var(--panel2);border:1px solid var(--line);
+        color:var(--txt);border-radius:8px;padding:9px 11px;width:100%}
+  textarea{resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+  label{font-size:12px;color:var(--muted);display:block;margin:0 0 4px;font-weight:600;
+        text-transform:uppercase;letter-spacing:.04em}
+  .field{margin-bottom:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:620px){.grid2{grid-template-columns:1fr}}
+  .kv{display:grid;grid-template-columns:140px 1fr;gap:6px 14px;font-size:14px}
+  .kv div:nth-child(odd){color:var(--muted)}
+  .chip{display:inline-block;background:var(--chip);color:#a9ecec;border:1px solid #16585f;
+        padding:3px 9px;border-radius:999px;font-size:12px;margin:2px 3px 2px 0;font-weight:600}
+  .badge{padding:3px 9px;border-radius:6px;font-size:12px;font-weight:700}
+  .b-ok{background:rgba(54,192,138,.15);color:var(--ok)}
+  .b-warn{background:rgba(224,166,72,.15);color:var(--warn)}
+  .b-bad{background:rgba(226,87,76,.15);color:var(--bad)}
+  .b-info{background:rgba(45,140,240,.15);color:var(--accent2)}
+  .tool{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px;background:var(--panel2)}
+  .tool.top{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .tool h4{margin:0 0 2px;font-size:15px}
+  .tool .meta{font-size:13px;color:var(--muted);margin-bottom:8px}
+  .steps{margin:8px 0 0;padding-left:20px;font-size:13.5px}
+  .steps li{margin-bottom:3px}
+  .log{background:#0a1118;border:1px solid var(--line);border-radius:8px;padding:10px 12px;
+       font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;max-height:160px;
+       overflow:auto;white-space:pre-wrap;color:#b7c7d6}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+  .notice{border-left:3px solid var(--accent2);background:rgba(45,140,240,.07);
+          padding:10px 14px;border-radius:0 8px 8px 0;font-size:13.5px;margin:10px 0}
+  .notice.warn{border-color:var(--warn);background:rgba(224,166,72,.07)}
+  .hide{display:none!important}
+  a{color:var(--accent2)}
+  .small{font-size:12.5px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .pill-row .chip{cursor:default}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">TR</div>
+  <div>
+    <h1>Device Advisor</h1>
+    <div class="sub">Tech Revive Developers — USB device triage &amp; unlock-tool recommender</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="tabs">
+    <div class="tab active" data-tab="scan">Scan</div>
+    <div class="tab" data-tab="jobs">Jobs</div>
+    <div class="tab" data-tab="db">Tool database</div>
+    <div class="tab" data-tab="help">Help &amp; deploy</div>
+  </div>
+
+  <!-- ===================== SCAN ===================== -->
+  <div class="panel active" id="panel-scan">
+    <div id="unsupported" class="card hide">
+      <h2>⚠️ This browser can’t access USB</h2>
+      <p class="muted">The device scanner needs the WebUSB API, available in <b>Chrome</b>, <b>Edge</b>,
+      Opera and other Chromium browsers on desktop, over HTTPS. Firefox and Safari don’t support it,
+      and it won’t run inside a sandboxed preview. Open this page from your own HTTPS site
+      (GitHub Pages works) in Chrome/Edge.</p>
+    </div>
+
+    <div class="card" id="scanCard">
+      <h2>1 · Connect a device</h2>
+      <p class="muted small">Plug the phone into USB. It can be on the Google/FRP lock screen, normal
+      screen (MTP), ADB (USB debugging), or Fastboot/Download mode. Click connect, then pick the phone
+      in the browser’s device chooser.</p>
+      <div class="row" style="margin-top:6px">
+        <button class="btn-primary" id="connectBtn">🔌 Connect device</button>
+        <button class="btn-ghost" id="advBtn" disabled title="Reads full device properties over ADB">⚙ Read full props (ADB)</button>
+        <button class="btn-ghost btn-sm" id="forgetBtn" disabled>Disconnect</button>
+      </div>
+      <div class="log" id="log" style="margin-top:12px">Ready.</div>
+    </div>
+
+    <div class="card hide" id="deviceCard">
+      <h2>2 · Detected device</h2>
+      <div class="kv" id="deviceKv"></div>
+      <div style="margin-top:10px" id="modeBadges"></div>
+    </div>
+
+    <div class="card hide" id="jobSetupCard">
+      <h2>3 · What does the customer need?</h2>
+      <div class="grid2">
+        <div class="field">
+          <label>Lock / service type</label>
+          <select id="lockType">
+            <option value="frp">Google FRP (account lock after reset)</option>
+            <option value="screen">Screen lock (PIN / pattern / password)</option>
+            <option value="miaccount">Mi Account / brand cloud lock</option>
+            <option value="carrier">Carrier / SIM network unlock</option>
+            <option value="bootloader">Bootloader unlock (for repair/flash)</option>
+            <option value="flash">Flash firmware / unbrick</option>
+            <option value="imei">IMEI / baseband repair</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Chipset (auto-guessed — correct if wrong)</label>
+          <select id="chipset">
+            <option value="auto">Auto / unknown</option>
+            <option value="mediatek">MediaTek (MTK)</option>
+            <option value="qualcomm">Qualcomm (Snapdragon)</option>
+            <option value="exynos">Samsung Exynos</option>
+            <option value="unisoc">Unisoc / SPD</option>
+            <option value="kirin">HiSilicon Kirin (Huawei)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label>Android version (if known)</label>
+          <input id="androidVer" placeholder="e.g. 14" />
+        </div>
+        <div class="field">
+          <label>Brand (auto — correct if wrong)</label>
+          <input id="brandOverride" placeholder="e.g. Samsung" />
+        </div>
+      </div>
+      <button class="btn-primary" id="recommendBtn">💡 Recommend tools &amp; method</button>
+    </div>
+
+    <div class="card hide" id="recCard">
+      <h2>4 · Recommendation</h2>
+      <div id="recSummary"></div>
+      <div id="recTools"></div>
+      <div class="notice warn" id="ownershipNote">
+        <b>Before you start:</b> confirm the customer owns this device (receipt, box/IMEI match, or signed
+        job sheet). Log it below — it protects the shop and keeps you clear of handling lost/stolen stock.
+      </div>
+      <h3>Save this as a job</h3>
+      <div class="grid2">
+        <div class="field"><label>Customer name</label><input id="jCustomer" /></div>
+        <div class="field"><label>Phone / contact</label><input id="jContact" /></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Proof of ownership</label>
+          <select id="jProof">
+            <option value="">— select —</option>
+            <option>Receipt / invoice shown</option>
+            <option>Original box + IMEI match</option>
+            <option>Signed job sheet</option>
+            <option>Known repeat customer</option>
+            <option>Pending / not yet verified</option>
+          </select>
+        </div>
+        <div class="field"><label>License / credit cost (PGK or USD)</label><input id="jCost" placeholder="e.g. K30 credit" /></div>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="jRemote" style="width:auto;margin-right:6px">This job needs remote support (flag for follow-up)</label>
+      </div>
+      <div class="field"><label>Notes</label><textarea id="jNotes" rows="2"></textarea></div>
+      <button class="btn-primary" id="saveJobBtn">💾 Save job</button>
+    </div>
+  </div>
+
+  <!-- ===================== JOBS ===================== -->
+  <div class="panel" id="panel-jobs">
+    <div class="card">
+      <h2>Job log</h2>
+      <p class="muted small">Stored on this computer only (browser storage). Export regularly to keep a backup
+      and to build your remote-support follow-up list.</p>
+      <div class="toolbar">
+        <button class="btn-ghost btn-sm" id="exportCsv">⬇ Export CSV</button>
+        <button class="btn-ghost btn-sm" id="filterRemote">Show: all</button>
+        <button class="btn-ghost btn-sm" id="clearJobs" style="margin-left:auto">Clear all</button>
+      </div>
+      <div style="overflow:auto">
+        <table id="jobsTable">
+          <thead><tr>
+            <th>Date</th><th>Device</th><th>Service</th><th>Customer</th>
+            <th>Proof</th><th>Cost</th><th>Remote</th><th></th>
+          </tr></thead>
+          <tbody id="jobsBody"></tbody>
+        </table>
+      </div>
+      <p class="muted small" id="jobsEmpty">No jobs saved yet.</p>
+    </div>
+  </div>
+
+  <!-- ===================== TOOL DB ===================== -->
+  <div class="panel" id="panel-db">
+    <div class="card">
+      <h2>Tool database</h2>
+      <p class="muted small">This is the starter list I researched. <b>Edit it to match what you actually use
+      and pay for in PNG</b> — your prices, your preferred tools, which servers work on your network.
+      Changes save to this browser. Use “Reset to starter” to restore defaults.</p>
+      <div class="toolbar">
+        <button class="btn-ghost btn-sm" id="editDbBtn">✎ Edit as JSON</button>
+        <button class="btn-ghost btn-sm" id="resetDbBtn">↺ Reset to starter</button>
+      </div>
+      <div id="dbView"></div>
+      <div id="dbEdit" class="hide">
+        <textarea id="dbText" rows="20"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn-primary btn-sm" id="saveDbBtn">Save database</button>
+          <button class="btn-ghost btn-sm" id="cancelDbBtn">Cancel</button>
+          <span class="muted small" id="dbErr"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== HELP ===================== -->
+  <div class="panel" id="panel-help">
+    <div class="card">
+      <h2>How it works</h2>
+      <p>When a phone is plugged in, the browser reads its USB identity — vendor ID, product strings,
+      serial, and the USB interface signatures. From that the app works out the <b>brand</b>, often the
+      <b>model</b>, and the <b>current mode</b>:</p>
+      <div class="kv small">
+        <div>FRP / normal screen</div><div>Phone shows as MTP/PTP — identity only (brand, often model)</div>
+        <div>ADB mode</div><div>Full properties readable via “Read full props (ADB)”</div>
+        <div>Fastboot / bootloader</div><div>Variables read automatically (product, unlock state)</div>
+        <div>Qualcomm EDL (9008)</div><div>Detected by ID 05c6:9008 — deep work needs the local agent</div>
+        <div>MediaTek BROM/Preloader</div><div>Detected by vendor ID 0e8d</div>
+      </div>
+      <div class="notice">Identity-level detection works in <b>every</b> mode, including a locked FRP
+      screen, because USB descriptors are always exposed. That’s enough to pick the right tool. Deep reads
+      (ADB getprop, Fastboot getvar) add detail when the phone is in those modes.</div>
+
+      <h3>Phase 2 — local agent (later)</h3>
+      <p class="small">A browser can’t reach Qualcomm EDL firehose or MediaTek BROM payload operations.
+      When you’re ready, a small helper app (Node or Python) running on each tech’s PC can wrap
+      <code>adb</code>, <code>fastboot</code> and EDL/BROM libraries and feed this same interface. The app is
+      built so that layer can be added without changing the scan/recommend/jobs flow.</p>
+
+      <h2>Deploy to your GitHub Pages</h2>
+      <ol class="small">
+        <li>Put this file in a repo as <code>index.html</code> (e.g. a repo named <code>device-advisor</code>).</li>
+        <li>Repo → <b>Settings → Pages</b> → Source: <b>Deploy from a branch</b> → <code>main</code> / <code>/root</code>.</li>
+        <li>Open the published <code>https://&lt;you&gt;.github.io/device-advisor/</code> in Chrome or Edge on a desktop.</li>
+        <li>Plug in a phone and click <b>Connect device</b>. HTTPS + Chromium are required for USB access.</li>
+      </ol>
+
+      <h2>Important</h2>
+      <div class="notice warn">This tool <b>recommends licensed software and documents the workflow</b> — it
+      does not itself unlock anything. Always verify ownership before servicing a device, and only use tools
+      you’re licensed for. FRP and account locks are anti-theft features; servicing is for devices the
+      customer owns or is authorised to repair.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ---------------- storage helpers (defensive) ---------------- */
+const LS = {
+  get(k, def){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):def; }catch(e){ return def; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }
+};
+
+/* ---------------- USB vendor map ---------------- */
+const VENDORS = {
+  0x04e8:"Samsung", 0x18d1:"Google / Android (generic)", 0x12d1:"Huawei / Honor",
+  0x2717:"Xiaomi", 0x22d9:"OPPO / Realme / OnePlus", 0x2a70:"OnePlus",
+  0x2d95:"Vivo", 0x22b8:"Motorola", 0x1004:"LG", 0x0fce:"Sony",
+  0x0bb4:"HTC", 0x0b05:"Asus", 0x19d2:"ZTE", 0x17ef:"Lenovo",
+  0x2e04:"Nokia / HMD", 0x1f3a:"Allwinner", 0x05c6:"Qualcomm", 0x0e8d:"MediaTek",
+  0x1782:"Spreadtrum / Unisoc", 0x29a9:"Transsion (Tecno/Infinix/itel)"
+};
+/* brand -> likely chipset family (rough heuristic) */
+const BRAND_CHIP = {
+  "Transsion (Tecno/Infinix/itel)":"mediatek",
+  "Huawei / Honor":"kirin"
+};
+
+/* ---------------- starter tool database ---------------- */
+const STARTER_DB = [
+  { id:"unlocktool", name:"UnlockTool", type:"professional", url:"https://unlocktool.net",
+    brands:["Samsung","Xiaomi","OPPO","Realme","OnePlus","Vivo","Huawei","Honor","Motorola","Tecno","Infinix","itel","ZTE","Nokia"],
+    chipsets:["mediatek","qualcomm","unisoc"],
+    functions:["frp","screen","flash","imei","bootloader","miaccount"],
+    licensing:"subscription", estCost:"~US$45 / 3-month license",
+    notes:"Strong all-rounder for a multi-brand shop; good MediaTek BROM auth-bypass and Qualcomm support. Frequent updates (incl. recent Samsung Android 16 FRP via MTP)." },
+  { id:"dftpro", name:"DFT Pro", type:"professional", url:"https://dftpro.com",
+    brands:["Huawei","Honor","Xiaomi","Samsung","OPPO","Realme","Vivo","Tecno","Infinix","itel"],
+    chipsets:["mediatek","qualcomm","unisoc","kirin"],
+    functions:["frp","flash","imei","bootloader"],
+    licensing:"subscription", estCost:"paid activation (per-period)",
+    notes:"Especially strong on Huawei / HarmonyOS. Also IMEI repair and bootloader on supported models." },
+  { id:"chimera", name:"Chimera Tool", type:"professional", url:"https://chimeratool.com",
+    brands:["Samsung","BlackBerry","Xiaomi","LG","Nokia"],
+    chipsets:["exynos","mediatek","qualcomm"],
+    functions:["frp","screen","flash","imei"],
+    licensing:"credit", estCost:"credit + yearly auth (per brand module)",
+    notes:"Samsung specialist incl. Exynos test-point (EUB) procedures; maintains a public test-point database." },
+  { id:"eft", name:"EFT Pro (Dongle)", type:"professional", url:"https://eftpro.net",
+    brands:["Samsung","OPPO","Realme","OnePlus","Vivo","Xiaomi"],
+    chipsets:["exynos","qualcomm","mediatek"],
+    functions:["frp","screen","flash"],
+    licensing:"dongle", estCost:"dongle + yearly activation",
+    notes:"Dongle-based; good Samsung + Oppo/Realme/OnePlus bypass options." },
+  { id:"octoplus", name:"Octoplus", type:"professional", url:"https://octoplusbox.com",
+    brands:["Samsung","LG","Huawei"],
+    chipsets:["exynos","qualcomm","mediatek"],
+    functions:["frp","flash","imei"],
+    licensing:"dongle", estCost:"dongle/box + credits",
+    notes:"Established Samsung/LG servicing; Octoplus FRP Tool for quick FRP." },
+  { id:"hydra", name:"Hydra Tool", type:"professional", url:"https://hydratools.net",
+    brands:["Xiaomi","OPPO","Realme","Vivo","Tecno","Infinix","itel","Samsung"],
+    chipsets:["mediatek","qualcomm","unisoc"],
+    functions:["frp","flash","imei","bootloader"],
+    licensing:"subscription", estCost:"module + yearly",
+    notes:"Good MediaTek / Qualcomm / Unisoc coverage; module-based." },
+  { id:"umt", name:"UMT / UMTPro (QcFire)", type:"professional", url:"https://umtpro.io",
+    brands:["Samsung","Xiaomi","OPPO","Vivo"],
+    chipsets:["qualcomm","mediatek"],
+    functions:["frp","flash","imei"],
+    licensing:"dongle", estCost:"dongle + activation",
+    notes:"QcFire module is a popular one-click Qualcomm helper." },
+  { id:"samfw", name:"SamFw FRP Tool", type:"free", url:"https://samfw.com",
+    brands:["Samsung","Xiaomi","LG"],
+    chipsets:["exynos","qualcomm","mediatek"],
+    functions:["frp"],
+    licensing:"free", estCost:"free",
+    notes:"Free, ADB/MTP-based Samsung FRP. Best on older security patches; newer patches often need a paid tool." },
+  { id:"samflash", name:"SamFlash Tool", type:"free", url:"",
+    brands:["Samsung"],
+    chipsets:["exynos","qualcomm","mediatek"],
+    functions:["frp","flash"],
+    licensing:"free", estCost:"free",
+    notes:"ODIN-style Samsung flashing + FRP via MTP / EDL / MTK download mode." },
+  { id:"mtkclient", name:"mtkclient (open source)", type:"opensource", url:"https://github.com/bkerler/mtkclient",
+    brands:["Xiaomi","OPPO","Realme","Vivo","Tecno","Infinix","itel"],
+    chipsets:["mediatek"],
+    functions:["frp","flash","bootloader"],
+    licensing:"free", estCost:"free (technical)",
+    notes:"Open-source MediaTek BROM client. Powerful but command-line / driver setup; good for the local-agent phase." },
+  { id:"edl", name:"edl (open source)", type:"opensource", url:"https://github.com/bkerler/edl",
+    brands:["Xiaomi","OPPO","Realme","OnePlus","Motorola"],
+    chipsets:["qualcomm"],
+    functions:["frp","flash","bootloader"],
+    licensing:"free", estCost:"free (technical)",
+    notes:"Open-source Qualcomm EDL (9008) client with firehose loaders. For the local-agent phase." }
+];
+
+/* ---------------- method templates by chipset + lock ---------------- */
+function methodFor(chipset, lock){
+  const m = {
+    mediatek:{ mode:"BROM / Preloader mode",
+      steps:["Power off the phone.","Enter BROM/Preloader (key combo, or test point if the combo is blocked).",
+             "Let the tool run its MediaTek auth (SLA/DAA) bypass.","Run the tool’s Erase FRP / Factory-reset function.","Reboot and complete setup."],
+      difficulty:2 },
+    qualcomm:{ mode:"EDL mode (9008)",
+      steps:["Boot the phone into EDL / 9008 (EDL cable, test point, or an ADB reboot-edl where available).",
+             "Load the matching firehose programmer in the tool.","Run the tool’s FRP-erase / reset operation.","Reboot and complete setup."],
+      difficulty:3 },
+    exynos:{ mode:"Download mode / MTP (newer), or EUB test-point (Exynos)",
+      steps:["For recent models: boot to normal/MTP and use the tool’s MTP FRP exploit.",
+             "For Exynos test-point models: enter EUB download mode via test point.","Run the tool’s Erase FRP.","Reboot and complete setup."],
+      difficulty:2 },
+    unisoc:{ mode:"Unisoc/SPD download mode",
+      steps:["Boot to SPD/Unisoc download mode (key combo or test point).","Select the tool’s Unisoc FRP/reset function.","Run it and reboot."],
+      difficulty:2 },
+    kirin:{ mode:"Huawei test-point / fastboot (model dependent)",
+      steps:["Use the Huawei-capable tool’s guided mode for the exact model.","Follow its on-screen entry steps (often test point on newer models).","Run FRP/reset, then reboot."],
+      difficulty:3 },
+    auto:{ mode:"Depends on chipset — confirm chipset first",
+      steps:["Confirm the chipset (MediaTek / Qualcomm / Exynos / Unisoc).","Enter the matching service mode.","Use the tool’s guided FRP/reset for the exact model."],
+      difficulty:2 }
+  };
+  const base = m[chipset] || m.auto;
+  // screen-lock on modern devices usually = data wipe path; note it
+  return base;
+}
+
+/* ---------------- app state ---------------- */
+let currentDevice = null;      // WebUSB device
+let detected = {};             // {brandGuess, model, serial, mode, chipGuess, vid, pid}
+let db = LS.get("tr_db", null) || STARTER_DB.map(x=>({...x}));
+
+/* ---------------- logging ---------------- */
+const logEl = ()=>document.getElementById("log");
+function log(msg){ const el=logEl(); el.textContent += "\n"+msg; el.scrollTop=el.scrollHeight; }
+function logClear(m){ logEl().textContent = m||""; }
+
+/* ---------------- tabs ---------------- */
+document.querySelectorAll(".tab").forEach(t=>{
+  t.addEventListener("click",()=>{
+    document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(x=>x.classList.remove("active"));
+    t.classList.add("active");
+    document.getElementById("panel-"+t.dataset.tab).classList.add("active");
+    if(t.dataset.tab==="jobs") renderJobs();
+    if(t.dataset.tab==="db") renderDb();
+  });
+});
+
+/* ---------------- WebUSB support check ---------------- */
+if(!("usb" in navigator)){
+  document.getElementById("unsupported").classList.remove("hide");
+  document.getElementById("connectBtn").disabled = true;
+}
+
+/* ---------------- mode detection ---------------- */
+function detectMode(dev){
+  const vid=dev.vendorId, pid=dev.productId;
+  if(vid===0x05c6 && pid===0x9008) return {id:"edl", label:"Qualcomm EDL (9008)", cls:"b-info"};
+  if(vid===0x05c6 && pid===0x900e) return {id:"edl", label:"Qualcomm EDL (9006/900E)", cls:"b-info"};
+  if(vid===0x0e8d && (pid===0x0003)) return {id:"mtk-brom", label:"MediaTek BROM", cls:"b-info"};
+  if(vid===0x0e8d && (pid===0x2000)) return {id:"mtk-preloader", label:"MediaTek Preloader", cls:"b-info"};
+  if(vid===0x0e8d) return {id:"mtk", label:"MediaTek service mode", cls:"b-info"};
+  if(vid===0x1782 || vid===0x1f3a) return {id:"unisoc", label:"Unisoc/SPD download", cls:"b-info"};
+  try{
+    for(const cfg of dev.configurations||[]){
+      for(const intf of cfg.interfaces||[]){
+        for(const alt of intf.alternates||[]){
+          const c=alt.interfaceClass, s=alt.interfaceSubclass, p=alt.interfaceProtocol;
+          if(c===0xff && s===0x42 && p===0x03) return {id:"fastboot", label:"Fastboot / bootloader", cls:"b-warn"};
+          if(c===0xff && s===0x42 && p===0x01) return {id:"adb", label:"ADB (USB debugging)", cls:"b-ok"};
+          if(c===0x06) return {id:"mtp", label:"MTP / normal screen", cls:"b-ok"};
+          if(c===0x08) return {id:"mtp", label:"Mass storage / MTP", cls:"b-ok"};
+        }
+      }
+    }
+  }catch(e){}
+  const pn=(dev.productName||"").toLowerCase();
+  if(pn.includes("fastboot")) return {id:"fastboot", label:"Fastboot / bootloader", cls:"b-warn"};
+  if(pn.includes("mtp")) return {id:"mtp", label:"MTP / normal screen", cls:"b-ok"};
+  return {id:"unknown", label:"Connected (lock screen / MTP)", cls:"b-ok"};
+}
+
+function chipFromDevice(dev, brand){
+  if(dev.vendorId===0x0e8d) return "mediatek";
+  if(dev.vendorId===0x05c6) return "qualcomm";
+  if(dev.vendorId===0x1782) return "unisoc";
+  if(BRAND_CHIP[brand]) return BRAND_CHIP[brand];
+  return "auto";
+}
+
+/* ---------------- connect ---------------- */
+document.getElementById("connectBtn").addEventListener("click", async ()=>{
+  logClear("Requesting device…");
+  try{
+    const dev = await navigator.usb.requestDevice({ filters: [] });
+    currentDevice = dev;
+    const vid=dev.vendorId, pid=dev.productId;
+    const brand = VENDORS[vid] || "Unknown ("+hex(vid)+")";
+    const mode = detectMode(dev);
+    const chip = chipFromDevice(dev, brand);
+    detected = {
+      brandGuess: brand, model: dev.productName || "—", serial: dev.serialNumber || "—",
+      mode, chipGuess: chip, vid, pid, manufacturer: dev.manufacturerName || "—"
+    };
+    log("Connected: "+brand+"  ["+hex(vid)+":"+hex(pid)+"]");
+    log("Mode: "+mode.label);
+    renderDevice();
+    // enable ADB button only when in adb mode
+    document.getElementById("advBtn").disabled = (mode.id!=="adb");
+    document.getElementById("forgetBtn").disabled = false;
+    // auto fastboot read
+    if(mode.id==="fastboot"){ log("Fastboot detected — reading variables…"); await readFastboot(dev); }
+  }catch(e){
+    log("No device selected or access denied. ("+e.message+")");
+  }
+});
+
+document.getElementById("forgetBtn").addEventListener("click", async ()=>{
+  try{ if(currentDevice && currentDevice.opened) await currentDevice.close(); }catch(e){}
+  currentDevice=null; detected={};
+  document.getElementById("deviceCard").classList.add("hide");
+  document.getElementById("jobSetupCard").classList.add("hide");
+  document.getElementById("recCard").classList.add("hide");
+  document.getElementById("advBtn").disabled=true;
+  document.getElementById("forgetBtn").disabled=true;
+  logClear("Disconnected. Ready.");
+});
+
+function hex(n){ return "0x"+n.toString(16).padStart(4,"0"); }
+
+function renderDevice(){
+  const d=detected;
+  const kv=document.getElementById("deviceKv");
+  kv.innerHTML = [
+    ["Brand (from USB ID)", d.brandGuess],
+    ["Model / product", esc(d.model)],
+    ["Manufacturer string", esc(d.manufacturer)],
+    ["Serial", esc(d.serial)],
+    ["USB ID", hex(d.vid)+" : "+hex(d.pid)],
+    ["Likely chipset", d.chipGuess==="auto"?"unknown (confirm below)":d.chipGuess]
+  ].map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("");
+  document.getElementById("modeBadges").innerHTML =
+    `<span class="badge ${d.mode.cls}">${d.mode.label}</span>`;
+  document.getElementById("deviceCard").classList.remove("hide");
+  // prefill job-setup guesses
+  document.getElementById("chipset").value = d.chipGuess;
+  document.getElementById("brandOverride").value = d.brandGuess.split(" (")[0].split(" /")[0];
+  document.getElementById("jobSetupCard").classList.remove("hide");
+}
+
+/* ---------------- Fastboot getvar (pure WebUSB) ---------------- */
+async function readFastboot(dev){
+  try{
+    if(!dev.opened) await dev.open();
+    if(dev.configuration===null) await dev.selectConfiguration(1);
+    let ifaceNum=null, epIn=null, epOut=null;
+    for(const cfg of dev.configurations){
+      for(const intf of cfg.interfaces){
+        for(const alt of intf.alternates){
+          if(alt.interfaceClass===0xff && alt.interfaceSubclass===0x42 && alt.interfaceProtocol===0x03){
+            ifaceNum=intf.interfaceNumber;
+            for(const ep of alt.endpoints){
+              if(ep.direction==="in") epIn=ep.endpointNumber;
+              if(ep.direction==="out") epOut=ep.endpointNumber;
+            }
+          }
+        }
+      }
+    }
+    if(ifaceNum===null){ log("No fastboot interface found."); return; }
+    await dev.claimInterface(ifaceNum);
+    const vars = ["product","variant","version-bootloader","unlocked","secure","serialno"];
+    for(const v of vars){
+      const val = await fbCommand(dev, epIn, epOut, "getvar:"+v);
+      if(val!==null) log("  "+v+": "+val);
+    }
+    log("Fastboot read done.");
+    try{ await dev.releaseInterface(ifaceNum); }catch(e){}
+  }catch(e){
+    log("Fastboot read failed: "+e.message+" (the OS driver may hold the interface).");
+  }
+}
+async function fbCommand(dev, epIn, epOut, cmd){
+  const enc=new TextEncoder();
+  await dev.transferOut(epOut, enc.encode(cmd));
+  const dec=new TextDecoder();
+  let result=null, guard=0;
+  while(guard++ < 30){
+    const r=await dev.transferIn(epIn, 256);
+    const txt=dec.decode(r.data).trim();
+    const tag=txt.slice(0,4), rest=txt.slice(4);
+    if(tag==="OKAY"){ if(result===null) result=rest; break; }
+    if(tag==="FAIL"){ result="(fail) "+rest; break; }
+    if(tag==="INFO"){ result=(result?result+" ":"")+rest; }
+    if(tag==="DATA"){ break; }
+    if(!tag) break;
+  }
+  return result;
+}
+
+/* ---------------- ADB getprop via ya-webadb (defensive dynamic import) ---------------- */
+document.getElementById("advBtn").addEventListener("click", async ()=>{
+  log("Loading ADB module (external library)…");
+  try{
+    const [{ AdbDaemonWebUsbDeviceManager }, { Adb, AdbDaemonTransport }, credMod] = await Promise.all([
+      import("https://esm.sh/@yume-chan/adb-daemon-webusb@2.1.0"),
+      import("https://esm.sh/@yume-chan/adb@2.1.0"),
+      import("https://esm.sh/@yume-chan/adb-credential-web@2.1.0")
+    ]);
+    const Manager = AdbDaemonWebUsbDeviceManager.BROWSER;
+    if(!Manager){ log("WebUSB ADB manager unavailable in this browser."); return; }
+    const device = await Manager.requestDevice();
+    if(!device){ log("No ADB device selected."); return; }
+    const connection = await device.connect();
+    const CredStore = credMod.default || credMod.AdbWebCredentialStore;
+    const credentialStore = new CredStore("Tech Revive Device Advisor");
+    log("Authorising… watch the phone for an 'Allow USB debugging' prompt and tap Allow.");
+    const transport = await AdbDaemonTransport.authenticate({
+      serial: device.serial, connection, credentialStore
+    });
+    const adb = new Adb(transport);
+    const want = ["ro.product.manufacturer","ro.product.model","ro.product.device",
+                  "ro.build.version.release","ro.build.version.security_patch","ro.board.platform",
+                  "ro.hardware","ro.product.cpu.abi"];
+    for(const p of want){
+      try{
+        const out = await adb.subprocess.noneProtocol.spawnWaitText("getprop "+p);
+        log("  "+p+": "+String(out).trim());
+      }catch(e){ /* per-prop */ }
+    }
+    log("ADB read done.");
+    try{ await adb.close(); }catch(e){}
+  }catch(e){
+    log("ADB module/connection failed: "+e.message);
+    log("Tip: the phone must be in ADB (USB-debugging) mode. If the external library API changed, update the esm.sh version pin in the source (see Help).");
+  }
+});
+
+/* ---------------- recommendation ---------------- */
+document.getElementById("recommendBtn").addEventListener("click", ()=>{
+  const lock=document.getElementById("lockType").value;
+  let chip=document.getElementById("chipset").value;
+  const brand=(document.getElementById("brandOverride").value||detected.brandGuess||"").trim();
+  const ver=document.getElementById("androidVer").value.trim();
+  const method=methodFor(chip, lock);
+
+  // score tools
+  const brandKey = brand.toLowerCase();
+  const scored = db.map(t=>{
+    let score=0;
+    const brandMatch = t.brands.some(b=> brandKey.includes(b.toLowerCase()) || b.toLowerCase().includes(brandKey.split(" ")[0]));
+    const chipMatch = chip==="auto" ? true : t.chipsets.includes(chip);
+    const funcMatch = t.functions.includes(lock) || (lock==="screen"&&t.functions.includes("frp"));
+    if(brandMatch) score+=3;
+    if(chipMatch) score+=2;
+    if(funcMatch) score+=3; else score-=4;
+    if(t.type==="professional") score+=1.5;      // repair-shop grade first
+    else if(t.type==="free") score+=0.3;
+    return {t, score, brandMatch, chipMatch, funcMatch};
+  }).filter(x=>x.funcMatch).sort((a,b)=>b.score-a.score);
+
+  // difficulty / remote-support heuristic
+  let diff = method.difficulty;
+  const verNum = parseInt(ver,10);
+  if(!isNaN(verNum) && verNum>=14) diff+=1;
+  if(chip==="qualcomm"||chip==="kirin") diff+=0; // already high
+  const needRemote = diff>=3;
+
+  const diffLabel = diff<=1?"Easy":diff===2?"Moderate":diff===3?"Advanced":"Expert / bench";
+  const diffCls = diff<=2?"b-ok":diff===3?"b-warn":"b-bad";
+
+  document.getElementById("recSummary").innerHTML = `
+    <div class="kv">
+      <div>Device</div><div>${esc(brand)} · ${esc(detected.model||"")}</div>
+      <div>Service</div><div>${lockLabel(lock)}</div>
+      <div>Chipset</div><div>${chip==="auto"?"unknown":chip}</div>
+      <div>Service mode</div><div>${esc(method.mode)}</div>
+      <div>Difficulty</div><div><span class="badge ${diffCls}">${diffLabel}</span></div>
+      <div>Remote support</div><div>${needRemote?'<span class="badge b-warn">Likely needed — flag it</span>':'<span class="badge b-ok">Probably self-serve</span>'}</div>
+    </div>
+    <h3>General process (${esc(method.mode)})</h3>
+    <ol class="steps">${method.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>
+    <p class="muted small">Follow the recommended tool’s own on-screen workflow for the exact model —
+    steps above are the general shape, not model-specific instructions.</p>
+    <h3>Recommended tools</h3>`;
+
+  const top3 = scored.slice(0,4);
+  document.getElementById("recTools").innerHTML = top3.length ? top3.map((x,i)=>{
+    const t=x.t;
+    return `<div class="tool ${i===0?'top':''}">
+      <h4>${esc(t.name)} ${i===0?'<span class="badge b-ok">Top pick</span>':''}
+        <span class="badge ${t.type==='professional'?'b-info':t.type==='free'?'b-ok':'b-warn'}">${t.type}</span></h4>
+      <div class="meta">${t.url?`<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url)}</a> · `:''}${esc(t.estCost)}</div>
+      <div class="pill-row">
+        ${x.brandMatch?'<span class="chip">brand ✓</span>':''}
+        ${x.chipMatch?'<span class="chip">chipset ✓</span>':''}
+        <span class="chip">${t.functions.join(", ")}</span>
+      </div>
+      <div class="small" style="margin-top:6px">${esc(t.notes)}</div>
+    </div>`;
+  }).join("") : `<p class="muted">No tool in your database matches that combination. Add one in the Tool database tab.</p>`;
+
+  // prefill remote flag + cost hint
+  document.getElementById("jRemote").checked = needRemote;
+  document.getElementById("recCard").classList.remove("hide");
+  document.getElementById("recCard").scrollIntoView({behavior:"smooth", block:"start"});
+});
+
+function lockLabel(v){
+  return {frp:"Google FRP",screen:"Screen lock",miaccount:"Mi / cloud account",
+    carrier:"Carrier / SIM unlock",bootloader:"Bootloader unlock",flash:"Flash / unbrick",
+    imei:"IMEI / baseband"}[v]||v;
+}
+
+/* ---------------- jobs ---------------- */
+function saveJob(){
+  const job = {
+    id: Date.now(),
+    date: new Date().toISOString().slice(0,16).replace("T"," "),
+    brand: (document.getElementById("brandOverride").value||detected.brandGuess||"—"),
+    model: detected.model||"—",
+    serial: detected.serial||"—",
+    chipset: document.getElementById("chipset").value,
+    service: lockLabel(document.getElementById("lockType").value),
+    customer: document.getElementById("jCustomer").value||"—",
+    contact: document.getElementById("jContact").value||"",
+    proof: document.getElementById("jProof").value||"—",
+    cost: document.getElementById("jCost").value||"",
+    remote: document.getElementById("jRemote").checked,
+    notes: document.getElementById("jNotes").value||""
+  };
+  const jobs = LS.get("tr_jobs", []);
+  jobs.unshift(job);
+  const ok = LS.set("tr_jobs", jobs);
+  if(ok){
+    log("Job saved for "+job.customer+".");
+    // clear job fields
+    ["jCustomer","jContact","jCost","jNotes"].forEach(id=>document.getElementById(id).value="");
+    document.getElementById("jProof").value="";
+    document.getElementById("jRemote").checked=false;
+    alert("Job saved. See the Jobs tab.");
+  } else {
+    alert("Couldn’t save — browser storage is unavailable or full. Export existing jobs and free up space.");
+  }
+}
+document.getElementById("saveJobBtn").addEventListener("click", saveJob);
+
+let jobFilter="all";
+document.getElementById("filterRemote").addEventListener("click", (e)=>{
+  jobFilter = jobFilter==="all" ? "remote" : "all";
+  e.target.textContent = jobFilter==="all" ? "Show: all" : "Show: remote-support only";
+  renderJobs();
+});
+document.getElementById("clearJobs").addEventListener("click", ()=>{
+  if(confirm("Delete ALL saved jobs on this computer? Export first if you need a backup.")){
+    LS.set("tr_jobs", []); renderJobs();
+  }
+});
+document.getElementById("exportCsv").addEventListener("click", ()=>{
+  const jobs = LS.get("tr_jobs", []);
+  if(!jobs.length){ alert("No jobs to export."); return; }
+  const cols=["date","brand","model","serial","chipset","service","customer","contact","proof","cost","remote","notes"];
+  const csv=[cols.join(",")].concat(jobs.map(j=>cols.map(c=>csvCell(j[c])).join(","))).join("\n");
+  const blob=new Blob([csv],{type:"text/csv"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="device-advisor-jobs-"+new Date().toISOString().slice(0,10)+".csv";
+  a.click(); URL.revokeObjectURL(a.href);
+});
+function csvCell(v){ const s=String(v==null?"":v); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }
+
+function renderJobs(){
+  let jobs = LS.get("tr_jobs", []);
+  if(jobFilter==="remote") jobs = jobs.filter(j=>j.remote);
+  const body=document.getElementById("jobsBody");
+  document.getElementById("jobsEmpty").style.display = jobs.length?"none":"block";
+  body.innerHTML = jobs.map(j=>`<tr>
+    <td>${esc(j.date)}</td>
+    <td>${esc(j.brand)}<br><span class="muted small">${esc(j.model)}</span></td>
+    <td>${esc(j.service)}</td>
+    <td>${esc(j.customer)}<br><span class="muted small">${esc(j.contact)}</span></td>
+    <td>${esc(j.proof)}</td>
+    <td>${esc(j.cost)}</td>
+    <td>${j.remote?'<span class="badge b-warn">yes</span>':'<span class="muted">—</span>'}</td>
+    <td><button class="btn-ghost btn-sm" data-del="${j.id}">✕</button></td>
+  </tr>`).join("");
+  body.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{
+    const id=Number(b.dataset.del);
+    LS.set("tr_jobs", LS.get("tr_jobs",[]).filter(j=>j.id!==id));
+    renderJobs();
+  }));
+}
+
+/* ---------------- tool DB view/edit ---------------- */
+function renderDb(){
+  const v=document.getElementById("dbView");
+  v.innerHTML = db.map(t=>`<div class="tool">
+    <h4>${esc(t.name)} <span class="badge ${t.type==='professional'?'b-info':t.type==='free'?'b-ok':'b-warn'}">${t.type}</span></h4>
+    <div class="meta">${t.url?`<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url)}</a> · `:''}${esc(t.estCost||"")}</div>
+    <div class="pill-row">${t.chipsets.map(c=>`<span class="chip">${c}</span>`).join("")}
+      <span class="chip">${t.functions.join(", ")}</span></div>
+    <div class="small muted" style="margin-top:6px">Brands: ${esc(t.brands.join(", "))}</div>
+    <div class="small" style="margin-top:4px">${esc(t.notes||"")}</div>
+  </div>`).join("");
+}
+document.getElementById("editDbBtn").addEventListener("click", ()=>{
+  document.getElementById("dbText").value = JSON.stringify(db, null, 2);
+  document.getElementById("dbEdit").classList.remove("hide");
+  document.getElementById("dbView").classList.add("hide");
+  document.getElementById("dbErr").textContent="";
+});
+document.getElementById("cancelDbBtn").addEventListener("click", ()=>{
+  document.getElementById("dbEdit").classList.add("hide");
+  document.getElementById("dbView").classList.remove("hide");
+});
+document.getElementById("saveDbBtn").addEventListener("click", ()=>{
+  try{
+    const parsed=JSON.parse(document.getElementById("dbText").value);
+    if(!Array.isArray(parsed)) throw new Error("Top level must be a list [ ... ]");
+    db=parsed; LS.set("tr_db", db);
+    document.getElementById("dbEdit").classList.add("hide");
+    document.getElementById("dbView").classList.remove("hide");
+    renderDb();
+  }catch(e){ document.getElementById("dbErr").textContent="Invalid JSON: "+e.message; }
+});
+document.getElementById("resetDbBtn").addEventListener("click", ()=>{
+  if(confirm("Reset the tool database to the researched starter list? Your edits will be lost.")){
+    db=STARTER_DB.map(x=>({...x})); LS.set("tr_db", db); renderDb();
+  }
+});
+
+/* ---------------- util ---------------- */
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* initial */
+renderDb();
+</script>
+</body>
+</html>
