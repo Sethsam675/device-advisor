@@ -133,6 +133,7 @@
         <button class="btn-ghost" id="agentProbe">Connect agent</button>
         <button class="btn-ghost" id="agentScan" disabled>Scan via agent</button>
         <button class="btn-ghost" id="agentSamsung" disabled>Read Samsung (MTP)</button>
+        <button class="btn-ghost" id="agentMtk" disabled>Read MediaTek (BROM)</button>
       </div>
       <div id="agentInfo" class="small muted" style="margin-top:8px"></div>
       <div id="agentResult" style="margin-top:10px"></div>
@@ -327,6 +328,24 @@
       </ol>
       <p class="small muted">A browser may block an HTTPS page from calling <code>http://127.0.0.1</code>.
       If “Connect agent” fails, open the app directly from the agent URL — same origin, no blocking.</p>
+
+      <h3>Samsung read (MTP modem)</h3>
+      <p class="small">With a Samsung connected in MTP mode (even locked), click <b>Read Samsung (MTP)</b>.
+      It reads model, firmware, IMEI, SN and more over the Samsung modem port (needs the Samsung USB
+      driver). Android &amp; patch are decoded from the firmware (patch month is approximate).</p>
+
+      <h3>MediaTek read (BROM)</h3>
+      <p class="small">Reads the exact model, chipset, Android version and security patch off a locked
+      MediaTek phone by reading its flash in BROM mode. Read-only.</p>
+      <ol class="small">
+        <li>Install it: <code>pip install mtkclient</code></li>
+        <li>Install the BROM USB driver: use <b>Zadig</b> to set the MediaTek port (USB\VID_0E8D) to
+        <b>libusb-win32</b> / WinUSB.</li>
+        <li>Put the phone in <b>BROM / Preloader</b> mode (power off, then key combo or test point).</li>
+        <li>Click <b>Read MediaTek (BROM)</b>.</li>
+      </ol>
+      <p class="small muted">This is the read-only diagnosis layer — it identifies the phone and its exact
+      patch so you buy the right tool. It does not flash or unlock.</p>
 
       <h2>Deploy to your GitHub Pages</h2>
       <ol class="small">
@@ -795,6 +814,7 @@ $("agentProbe").addEventListener("click", async ()=>{
     $("agentStatus").className = "badge b-ok";
     $("agentScan").disabled = false;
     $("agentSamsung").disabled = false;
+    $("agentMtk").disabled = false;
     $("agentInfo").innerHTML = `Agent v${esc(j.version)} on ${esc(j.platform)} · adb: `+
       (j.tools.adb?'<span class="badge b-ok">yes</span>':'<span class="badge b-bad">no</span>')+
       ` · fastboot: `+
@@ -905,6 +925,45 @@ $("agentSamsung").addEventListener("click", async ()=>{
   }catch(e){
     $("agentResult").innerHTML = '<p class="muted small">Read failed: '+esc(e.message)+
       ' — if the app is on https, open it from the agent URL instead.</p>';
+  }
+});
+
+$("agentMtk").addEventListener("click", async ()=>{
+  if(!agentBase) return;
+  $("agentResult").innerHTML = '<span class="muted small">Reading MediaTek over BROM… (phone must be in BROM/Preloader mode)</span>';
+  try{
+    const r = await fetch(agentBase+"/api/mediatek");
+    const j = await r.json();
+    if(!j.ok){
+      $("agentResult").innerHTML = '<p class="muted small">'+esc(j.error||"Couldn’t read.")+
+        (j.need==="mtkclient"?' Install it: <code>pip install mtkclient</code>, then set up the BROM USB driver (see Help).':'')+'</p>'+
+        (j.raw?('<details style="margin-top:6px"><summary class="small muted">Raw output — send me this</summary><div class="log small" style="margin-top:6px">'+esc(j.raw)+'</div></details>'):'');
+      return;
+    }
+    const info = j.info||{};
+    const chipName = j.chipset_name||"";
+    const model = info["Product Model"]||"";
+    const andr = info["Version Release"]||info["Android Version"]||"";
+    const patch = info["Security Patch"]||"";
+    const dev = { brand: info["Product Brand"]||"", device_name: model, model: model, serial:"",
+                  chipset: j.chipset||"mediatek", mode:"mtk-brom", mode_label:"MediaTek BROM",
+                  android: andr, security_patch: patch, user_name:"", raw: {} };
+    const rows = Object.entries(info).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(String(v))}</div>`).join("");
+    $("agentResult").innerHTML = `<div class="tool">
+      <h4>MediaTek ${esc(chipName||"device")} <span class="badge b-info">read via BROM</span></h4>
+      <div class="meta">${model?('model '+esc(model)+' · '):''}chipset ${esc(chipName||"MediaTek")}${andr?(' · Android '+esc(andr)):''}${patch?(' · patch '+esc(patch)):''}</div>
+      ${rows?`<div class="kv small" style="margin-top:8px">${rows}</div>`:''}
+      <p class="small muted" style="margin-top:8px">Read-only. Values read directly from flash (exact, unlike the firmware-decode route).</p>
+      <details style="margin-top:4px"><summary class="small muted">Raw output — send me this to tune parsing</summary><div class="log small" style="margin-top:6px">${esc(j.raw||"")}</div></details>
+      <button class="btn-primary btn-sm" id="useMtk" style="margin-top:10px">Use for recommendation</button>
+    </div>`;
+    $("useMtk").addEventListener("click", ()=>{
+      if(model) document.getElementById("modelInput").value = model;
+      useAgentDevice(dev);
+      updateModelHint();
+    });
+  }catch(e){
+    $("agentResult").innerHTML = '<p class="muted small">Read failed: '+esc(e.message)+'</p>';
   }
 });
 

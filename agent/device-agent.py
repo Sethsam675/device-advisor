@@ -467,6 +467,50 @@ def samsung_at_read():
             "attempts": attempts, "ports": ports}
 
 
+# ---- MediaTek BROM read (read-only, via mtkclient) --------------------------
+# Wraps the open-source mtkclient to identify a MediaTek phone in BROM/Preloader
+# mode and read device info (chipset, and build.prop fields where available).
+# READ-ONLY identification. Install: pip install mtkclient  (+ a libusb/WinUSB
+# driver for the MediaTek BROM port via Zadig on Windows).
+def _mtk_cmd():
+    for c in ("mtk", "mtkclient"):
+        if shutil.which(c):
+            return [c]
+    return None
+
+
+def have_mtkclient():
+    return _mtk_cmd() is not None
+
+
+def mediatek_brom_read():
+    cmd = _mtk_cmd()
+    if not cmd:
+        return {"ok": False, "need": "mtkclient",
+                "error": "mtkclient is not installed on the agent (pip install mtkclient)."}
+    # 'printgpt' performs the BROM handshake (which prints the detected SoC) and
+    # reads the partition table. The phone must be in BROM/Preloader mode.
+    rc, out, err = run(cmd + ["printgpt"], timeout=150)
+    raw = ((out or "") + "\n" + (err or "")).strip()
+    chip = ""
+    m = re.search(r"\b(MT\d{3,4}[A-Z]?)\b", raw)
+    if m:
+        chip = m.group(1).upper()
+    info = {}
+    for key in ("Security Patch", "Version Release", "Android Version", "Android SDK",
+                "Build ID", "Board Platform", "Product Model", "Product Brand",
+                "Product Name", "Display ID", "hwcode", "HW code", "SOC ID"):
+        mm = re.search(re.escape(key) + r"\s*[:=]\s*([^\n\r]+)", raw, re.IGNORECASE)
+        if mm:
+            info[key] = mm.group(1).strip()
+    ok = bool(chip) or ("gpt" in raw.lower()) or bool(info)
+    return {"ok": ok, "chipset_name": chip, "chipset": "mediatek" if ok else "",
+            "info": info, "raw": raw[:6000],
+            "error": "" if ok else ("No MediaTek device found in BROM/Preloader mode, or "
+                     "mtkclient could not connect. Put the phone in BROM mode and check the "
+                     "libusb/WinUSB driver. " + raw[-200:])}
+
+
 # ---- HTTP server -------------------------------------------------------------
 class Handler(BaseHTTPRequestHandler):
     webroot = None  # set at startup
@@ -501,11 +545,16 @@ class Handler(BaseHTTPRequestHandler):
                 "agent": "tech-revive-device-advisor", "version": VERSION,
                 "platform": platform.system(), "python": platform.python_version(),
                 "tools": {"adb": have("adb"), "fastboot": have("fastboot"),
-                          "pyserial": have_pyserial()},
+                          "pyserial": have_pyserial(), "mtkclient": have_mtkclient()},
             })
         if path == "/api/samsung":
             try:
                 return self._json(samsung_at_read())
+            except Exception as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+        if path == "/api/mediatek":
+            try:
+                return self._json(mediatek_brom_read())
             except Exception as e:
                 return self._json({"ok": False, "error": str(e)}, 500)
         if path == "/api/ports":
