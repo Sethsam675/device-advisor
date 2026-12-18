@@ -846,10 +846,10 @@ $("agentSamsung").addEventListener("click", async ()=>{
       return;
     }
     const info = j.info||{};
-    const model = info.MODEL || info.CGMM || "";
-    const ver = info.VER || info.SWVER || "";
-    const imei = info.IMEI || "";
-    const sn = info.SN || info.SERIAL || "";
+    const model = j.model || info.MN || info.MODEL || "";
+    const ver = j.firmware || info.VER || "";
+    const imei = j.imei || info.IMEI || "";
+    const sn = j.sn || info.SN || "";
     const dev = { brand:"Samsung", device_name: model, model: model, serial: sn,
                   chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
                   android:"", security_patch:"", user_name:"", raw: info };

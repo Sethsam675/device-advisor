@@ -415,16 +415,21 @@ def samsung_at_read():
                              + _at_query(s, "AT+GMM", 1.0))
                 rec["raw"] = (devcon + "\n" + extra).strip()[:1200]
             info = _parse_devconinfo(devcon)
-            if not info.get("MODEL"):
-                # fall back to a plain model string from CGMM/ATI/GMM
+            # Samsung DEVCONINFO uses MN() for the model number (not MODEL()).
+            model = info.get("MODEL") or info.get("MN") or info.get("MODEL_NAME") or ""
+            if not model:
                 for line in rec["raw"].splitlines():
                     t = line.strip()
                     if t and t.upper() not in ("OK", "ERROR") and not t.upper().startswith("AT") \
                        and re.search(r"[A-Za-z].*\d|\d.*[A-Za-z]", t) and len(t) <= 40:
-                        info.setdefault("MODEL", t)
+                        model = t
                         break
-            if info.get("MODEL"):
-                return {"ok": True, "port": dev, "info": info, "raw": rec["raw"]}
+            if model:
+                return {"ok": True, "port": dev, "model": model,
+                        "firmware": info.get("VER") or info.get("SWVER") or "",
+                        "imei": info.get("IMEI") or "",
+                        "sn": info.get("SN") or info.get("SERIAL") or info.get("SERIALNUM") or "",
+                        "info": info, "raw": rec["raw"]}
             attempts.append(rec)
         except Exception as e:
             rec["error"] = str(e)
