@@ -438,7 +438,7 @@ def samsung_at_read():
                     extra = (_at_query(s, "AT+CGMM", 1.0) + "\n"
                              + _at_query(s, "ATI", 1.0) + "\n"
                              + _at_query(s, "AT+GMM", 1.0))
-                rec["raw"] = (devcon + "\n" + extra).strip()[:1200]
+                rec["raw"] = (devcon + "\n" + extra).strip()[:6000]
             info = _parse_devconinfo(devcon)
             # Samsung DEVCONINFO uses MN() for the model number (not MODEL()).
             model = info.get("MODEL") or info.get("MN") or info.get("MODEL_NAME") or ""

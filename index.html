@@ -873,7 +873,11 @@ $("agentSamsung").addEventListener("click", async ()=>{
       <div class="meta">${imei?('IMEI '+esc(imei)+' · '):''}${sn?('SN '+esc(sn)):''}</div>
       <p class="small muted">Read-only identification over the Samsung modem port — no debugging needed.
       Android &amp; patch are decoded from the firmware (patch month is approximate).</p>
-      <button class="btn-primary btn-sm" id="useSamsung">Use for recommendation</button>
+      <details style="margin-top:4px"><summary class="small muted">All fields read (${Object.keys(info).length})</summary>
+        <div class="kv small" style="margin-top:6px">${Object.entries(info).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(String(v))}</div>`).join("")}</div></details>
+      <details style="margin-top:4px"><summary class="small muted">Full raw reply — screenshot &amp; send me this</summary>
+        <div class="log small" style="margin-top:6px">${esc(j.raw||"(none)")}</div></details>
+      <button class="btn-primary btn-sm" id="useSamsung" style="margin-top:10px">Use for recommendation</button>
     </div>`;
     $("useSamsung").addEventListener("click", ()=>{
       document.getElementById("modelInput").value = model;
