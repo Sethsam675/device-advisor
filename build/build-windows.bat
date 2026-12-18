@@ -8,8 +8,8 @@ REM ============================================================
 
 cd /d "%~dp0.."
 
-echo === Installing / updating PyInstaller ===
-python -m pip install --upgrade pyinstaller
+echo === Installing / updating PyInstaller + pyserial ===
+python -m pip install --upgrade pyinstaller pyserial
 if errorlevel 1 goto :err
 
 echo.

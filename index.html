@@ -132,6 +132,7 @@
         </div>
         <button class="btn-ghost" id="agentProbe">Connect agent</button>
         <button class="btn-ghost" id="agentScan" disabled>Scan via agent</button>
+        <button class="btn-ghost" id="agentSamsung" disabled>Read Samsung (MTP)</button>
       </div>
       <div id="agentInfo" class="small muted" style="margin-top:8px"></div>
       <div id="agentResult" style="margin-top:10px"></div>
@@ -781,6 +782,7 @@ $("agentProbe").addEventListener("click", async ()=>{
     $("agentStatus").textContent = "connected";
     $("agentStatus").className = "badge b-ok";
     $("agentScan").disabled = false;
+    $("agentSamsung").disabled = false;
     $("agentInfo").innerHTML = `Agent v${esc(j.version)} on ${esc(j.platform)} · adb: `+
       (j.tools.adb?'<span class="badge b-ok">yes</span>':'<span class="badge b-bad">no</span>')+
       ` · fastboot: `+
@@ -816,6 +818,42 @@ $("agentScan").addEventListener("click", async ()=>{
     }));
   }catch(e){
     $("agentResult").innerHTML = '<p class="muted small">Scan failed: '+esc(e.message)+'</p>';
+  }
+});
+
+$("agentSamsung").addEventListener("click", async ()=>{
+  if(!agentBase) return;
+  $("agentResult").innerHTML = '<span class="muted small">Reading Samsung over the MTP modem port…</span>';
+  try{
+    const r = await fetch(agentBase+"/api/samsung");
+    const j = await r.json();
+    if(!j.ok){
+      $("agentResult").innerHTML = '<p class="muted small">'+esc(j.error||"Couldn’t read.")+
+        (j.need==="pyserial"?' (install it: <code>pip install pyserial</code>, or rebuild the exe)':'')+'</p>';
+      return;
+    }
+    const info = j.info||{};
+    const model = info.MODEL || info.CGMM || "";
+    const ver = info.VER || info.SWVER || "";
+    const imei = info.IMEI || "";
+    const sn = info.SN || info.SERIAL || "";
+    const dev = { brand:"Samsung", device_name: model, model: model, serial: sn,
+                  chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
+                  android:"", security_patch:"", user_name:"", raw: info };
+    $("agentResult").innerHTML = `<div class="tool">
+      <h4>Samsung ${esc(model||"(model not returned)")} <span class="badge b-ok">read via MTP modem</span></h4>
+      <div class="meta">${ver?('firmware '+esc(ver)+' · '):''}${imei?('IMEI '+esc(imei)+' · '):''}${sn?('SN '+esc(sn)):''}</div>
+      <p class="small muted">Read-only identification over the Samsung modem port — no debugging needed.</p>
+      <button class="btn-primary btn-sm" id="useSamsung">Use for recommendation</button>
+    </div>`;
+    $("useSamsung").addEventListener("click", ()=>{
+      document.getElementById("modelInput").value = model;
+      useAgentDevice(dev);
+      updateModelHint();
+    });
+  }catch(e){
+    $("agentResult").innerHTML = '<p class="muted small">Read failed: '+esc(e.message)+
+      ' — if the app is on https, open it from the agent URL instead.</p>';
   }
 });
 

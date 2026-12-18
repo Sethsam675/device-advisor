@@ -320,6 +320,63 @@ def scan():
     return found
 
 
+# ---- Samsung read-only info over the MTP modem (AT commands) ----------------
+# Samsung exposes a CDC-ACM modem as a 2nd USB config in MTP mode, even when
+# locked / without USB debugging. AT+DEVCONINFO returns model, firmware, IMEI, SN.
+# This is READ-ONLY identification. It does NOT touch lock state.
+def have_pyserial():
+    try:
+        import serial  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _parse_devconinfo(raw):
+    """Parse 'KEY(VALUE)' pairs out of an AT+DEVCONINFO reply."""
+    info = {}
+    for m in re.finditer(r"([A-Z0-9_]+)\(([^)]*)\)", raw or ""):
+        info[m.group(1)] = m.group(2).strip()
+    return info
+
+
+def samsung_at_read():
+    """Open the Samsung modem COM port and read device info (read-only)."""
+    try:
+        import serial
+        from serial.tools import list_ports
+    except Exception:
+        return {"ok": False, "error": "pyserial is not installed on the agent.",
+                "need": "pyserial"}
+    import time
+    candidates = []
+    for p in list_ports.comports():
+        vid = getattr(p, "vid", None)
+        desc = (getattr(p, "description", "") or "").lower()
+        if vid == 0x04e8 or "samsung" in desc or "modem" in desc or "cdc" in desc:
+            candidates.append(p.device)
+    if not candidates:
+        return {"ok": False, "error": ("No Samsung modem port found. Connect the phone in "
+                "MTP mode and install the Samsung USB driver, then try again.")}
+    last = ""
+    for dev in candidates:
+        try:
+            with serial.Serial(dev, 115200, timeout=2) as s:
+                s.reset_input_buffer()
+                s.write(b"AT+DEVCONINFO\r")
+                time.sleep(1.2)
+                raw = s.read(8192).decode("latin-1", "ignore")
+            info = _parse_devconinfo(raw)
+            if info.get("MODEL") or "DEVCONINFO" in raw:
+                return {"ok": True, "port": dev, "info": info, "raw": raw.strip()[:2000]}
+            last = raw.strip()
+        except Exception as e:
+            last = str(e)
+            continue
+    return {"ok": False, "error": ("Found a port but couldn't read device info "
+            "(phone may be locked, or this firmware restricts AT access). " + last[:160])}
+
+
 # ---- HTTP server -------------------------------------------------------------
 class Handler(BaseHTTPRequestHandler):
     webroot = None  # set at startup
@@ -353,8 +410,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({
                 "agent": "tech-revive-device-advisor", "version": VERSION,
                 "platform": platform.system(), "python": platform.python_version(),
-                "tools": {"adb": have("adb"), "fastboot": have("fastboot")},
+                "tools": {"adb": have("adb"), "fastboot": have("fastboot"),
+                          "pyserial": have_pyserial()},
             })
+        if path == "/api/samsung":
+            try:
+                return self._json(samsung_at_read())
+            except Exception as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
         if path == "/api/scan":
             try:
                 return self._json({"ok": True, "devices": scan()})
