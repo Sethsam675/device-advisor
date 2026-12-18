@@ -178,12 +178,16 @@
       <div class="grid2">
         <div class="field">
           <label>Android version (if known)</label>
-          <input id="androidVer" placeholder="e.g. 14" />
+          <input id="androidVer" placeholder="e.g. 13" />
         </div>
         <div class="field">
-          <label>Brand (auto — correct if wrong)</label>
-          <input id="brandOverride" placeholder="e.g. Samsung" />
+          <label>Security patch (if known)</label>
+          <input id="secPatch" placeholder="e.g. 2023-08-01" />
         </div>
+      </div>
+      <div class="field">
+        <label>Brand (auto — correct if wrong)</label>
+        <input id="brandOverride" placeholder="e.g. Samsung" />
       </div>
       <button class="btn-primary" id="recommendBtn">💡 Recommend tools &amp; method</button>
     </div>
@@ -649,6 +653,8 @@ function renderDevice(){
   ];
   if(d.model && d.model!=="—" && d.model!==dn) rows.push(["Model", esc(d.model)]);
   if(d.userName) rows.push(["Name set on phone", esc(d.userName)]);
+  if(d.android) rows.push(["Android version", esc(d.android)]);
+  if(d.securityPatch) rows.push(["Security patch", esc(d.securityPatch)]);
   rows.push(
     ["Manufacturer string", esc(d.manufacturer)],
     ["Serial", esc(d.serial)],
@@ -668,6 +674,8 @@ function renderDevice(){
     if(dm && /\d/.test(dm) && !/android|mtp|composite|^unknown/i.test(dm)) mi.value = dm;
     updateModelHint();
   }
+  const av=document.getElementById("androidVer"); if(av) av.value = d.android||"";
+  const sp=document.getElementById("secPatch");   if(sp) sp.value = d.securityPatch||"";
   document.getElementById("jobSetupCard").classList.remove("hide");
 }
 
@@ -825,13 +833,14 @@ function useAgentDevice(dev){
     model: dev.model || "—",
     serial: dev.serial || "—",
     manufacturer: dev.brand || "—",
+    android: dev.android || "",
+    securityPatch: dev.security_patch || "",
     mode: { id: dev.mode, label: dev.mode_label||dev.mode, cls: badgeClassForMode(dev.mode) },
     chipGuess: dev.chipset || "auto",
     vid: (dev.raw && dev.raw.vid) ? parseInt(dev.raw.vid,16) : null,
     pid: (dev.raw && dev.raw.pid) ? parseInt(dev.raw.pid,16) : null
   };
   renderDevice();
-  if(dev.android) $("androidVer").value = dev.android;
   log("Loaded "+(dev.brand||"device")+" from agent ("+(dev.mode_label||dev.mode)+").");
   $("deviceCard").scrollIntoView({behavior:"smooth", block:"start"});
 }
@@ -844,6 +853,7 @@ document.getElementById("recommendBtn").addEventListener("click", ()=>{
   let chip=document.getElementById("chipset").value;
   const brand=(document.getElementById("brandOverride").value||detected.brandGuess||"").trim();
   const ver=document.getElementById("androidVer").value.trim();
+  const patch=document.getElementById("secPatch").value.trim();
   const typedModel=(document.getElementById("modelInput").value||"").trim();
   const modelResolved=resolveModel(typedModel) || resolveModel(detected.model);
   if(modelResolved && (!chip || chip==="auto")){
@@ -871,7 +881,13 @@ document.getElementById("recommendBtn").addEventListener("click", ()=>{
   let diff = method.difficulty;
   const verNum = parseInt(ver,10);
   if(!isNaN(verNum) && verNum>=14) diff+=1;
-  if(chip==="qualcomm"||chip==="kirin") diff+=0; // already high
+  let patchNote="";
+  const pm = patch.match(/(\d{4})-(\d{2})/);
+  if(pm){
+    const months = (Date.now() - new Date(+pm[1], +pm[2]-1, 1).getTime())/(1000*60*60*24*30.4);
+    if(months <= 12){ diff += 1;
+      patchNote = "Recent security patch ("+patch+") — newer patches are harder to bypass; you’ll likely need the latest version of a paid tool."; }
+  }
   const needRemote = diff>=3;
 
   const diffLabel = diff<=1?"Easy":diff===2?"Moderate":diff===3?"Advanced":"Expert / bench";
@@ -888,10 +904,13 @@ document.getElementById("recommendBtn").addEventListener("click", ()=>{
       <div>Device</div><div>${esc(devName)}${devSoc?` <span class="muted">· ${esc(devSoc)}</span>`:""}</div>
       <div>Service</div><div>${lockLabel(lock)}</div>
       <div>Chipset</div><div>${(!chip||chip==="auto")?'<span class="muted">unknown — set it above</span>':esc(chipLabel(chip))}</div>
+      <div>Android</div><div>${ver?esc(ver):'<span class="muted">unknown</span>'}</div>
+      <div>Security patch</div><div>${patch?esc(patch):'<span class="muted">unknown — read via ADB, or enter manually</span>'}</div>
       <div>Service mode</div><div>${esc(method.mode)}</div>
       <div>Difficulty</div><div><span class="badge ${diffCls}">${diffLabel}</span></div>
       <div>Remote support</div><div>${needRemote?'<span class="badge b-warn">Likely needed — flag it</span>':'<span class="badge b-ok">Probably self-serve</span>'}</div>
     </div>
+    ${patchNote?`<div class="notice warn">${esc(patchNote)}</div>`:""}
     <h3>General process (${esc(method.mode)})</h3>
     <ol class="steps">${method.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>
     <p class="muted small">Follow the recommended tool’s own on-screen workflow for the exact model —
@@ -932,9 +951,11 @@ function saveJob(){
     id: Date.now(),
     date: new Date().toISOString().slice(0,16).replace("T"," "),
     brand: (document.getElementById("brandOverride").value||detected.brandGuess||"—"),
-    model: detected.model||"—",
+    model: (document.getElementById("modelInput").value||detected.model||"—"),
     serial: detected.serial||"—",
     chipset: document.getElementById("chipset").value,
+    android: document.getElementById("androidVer").value||"",
+    patch: document.getElementById("secPatch").value||"",
     service: lockLabel(document.getElementById("lockType").value),
     customer: document.getElementById("jCustomer").value||"—",
     contact: document.getElementById("jContact").value||"",
@@ -973,7 +994,7 @@ document.getElementById("clearJobs").addEventListener("click", ()=>{
 document.getElementById("exportCsv").addEventListener("click", ()=>{
   const jobs = LS.get("tr_jobs", []);
   if(!jobs.length){ alert("No jobs to export."); return; }
-  const cols=["date","brand","model","serial","chipset","service","customer","contact","proof","cost","remote","notes"];
+  const cols=["date","brand","model","serial","chipset","android","patch","service","customer","contact","proof","cost","remote","notes"];
   const csv=[cols.join(",")].concat(jobs.map(j=>cols.map(c=>csvCell(j[c])).join(","))).join("\n");
   const blob=new Blob([csv],{type:"text/csv"});
   const a=document.createElement("a");
