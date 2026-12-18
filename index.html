@@ -828,8 +828,21 @@ $("agentSamsung").addEventListener("click", async ()=>{
     const r = await fetch(agentBase+"/api/samsung");
     const j = await r.json();
     if(!j.ok){
-      $("agentResult").innerHTML = '<p class="muted small">'+esc(j.error||"Couldn’t read.")+
+      let html = '<p class="muted small">'+esc(j.error||"Couldn’t read.")+
         (j.need==="pyserial"?' (install it: <code>pip install pyserial</code>, or rebuild the exe)':'')+'</p>';
+      if(j.ports && j.ports.length){
+        html += '<div class="small muted" style="margin-top:6px"><b>COM ports seen:</b><br>'+
+          j.ports.map(p=>esc(p.device+"  "+(p.desc||"")+(p.vid?("  ["+p.vid.toString(16)+":"+(p.pid||0).toString(16)+"]"):""))).join("<br>")+'</div>';
+      }
+      if(j.attempts && j.attempts.length){
+        html += '<div class="small" style="margin-top:8px"><b>What each port replied:</b></div>'+
+          j.attempts.map(a=>`<div class="small" style="margin-top:6px;border-left:2px solid var(--line);padding-left:8px">
+            <b>${esc(a.port)}</b> ${esc(a.desc||"")}<br>
+            AT → <code>${esc((a.at||"(no reply)").slice(0,80))}</code><br>
+            info → <code>${esc((a.raw||a.error||"(none)").slice(0,400))}</code></div>`).join("");
+        html += '<p class="small muted" style="margin-top:8px">Screenshot this and send it to me — I’ll tune the reader to your phone.</p>';
+      }
+      $("agentResult").innerHTML = html;
       return;
     }
     const info = j.info||{};

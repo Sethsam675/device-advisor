@@ -340,41 +340,99 @@ def _parse_devconinfo(raw):
     return info
 
 
-def samsung_at_read():
-    """Open the Samsung modem COM port and read device info (read-only)."""
+def list_serial_ports():
     try:
-        import serial
         from serial.tools import list_ports
     except Exception:
-        return {"ok": False, "error": "pyserial is not installed on the agent.",
-                "need": "pyserial"}
-    import time
-    candidates = []
+        return []
+    out = []
     for p in list_ports.comports():
-        vid = getattr(p, "vid", None)
-        desc = (getattr(p, "description", "") or "").lower()
-        if vid == 0x04e8 or "samsung" in desc or "modem" in desc or "cdc" in desc:
-            candidates.append(p.device)
-    if not candidates:
-        return {"ok": False, "error": ("No Samsung modem port found. Connect the phone in "
-                "MTP mode and install the Samsung USB driver, then try again.")}
-    last = ""
-    for dev in candidates:
+        out.append({"device": p.device, "vid": getattr(p, "vid", None),
+                    "pid": getattr(p, "pid", None),
+                    "desc": getattr(p, "description", "") or "",
+                    "hwid": getattr(p, "hwid", "") or ""})
+    return out
+
+
+def _at_query(ser, cmd, wait=1.5):
+    """Send one AT command, accumulate the reply for `wait` seconds."""
+    import time
+    try:
+        ser.reset_input_buffer()
+    except Exception:
+        pass
+    ser.write((cmd + "\r").encode())
+    buf = b""
+    end = time.time() + wait
+    while time.time() < end:
+        n = getattr(ser, "in_waiting", 0)
+        if n:
+            buf += ser.read(n)
+            if buf.rstrip().endswith((b"OK", b"ERROR")):
+                break
+        else:
+            time.sleep(0.08)
+    return buf.decode("latin-1", "ignore")
+
+
+def samsung_at_read():
+    """Read Samsung device info over the modem AT port (read-only). Returns rich
+    diagnostics on failure so the exact port/reply can be inspected."""
+    try:
+        import serial
+    except Exception:
+        return {"ok": False, "error": "pyserial is not installed on the agent.", "need": "pyserial"}
+
+    ports = list_serial_ports()
+    if not ports:
+        return {"ok": False, "error": ("No serial/COM ports found. Install the Samsung USB driver "
+                "and connect the phone in MTP mode."), "ports": ports}
+
+    def is_candidate(p):
+        s = (p["desc"] + " " + p["hwid"]).lower()
+        return (p["vid"] == 0x04e8 or "04e8" in s or "samsung" in s
+                or "modem" in s or "acm" in s or "cdc" in s)
+
+    tried = [p for p in ports if is_candidate(p)] or ports  # fall back to all ports
+    attempts = []
+    for p in tried:
+        dev = p["device"]
+        rec = {"port": dev, "desc": p["desc"]}
         try:
-            with serial.Serial(dev, 115200, timeout=2) as s:
-                s.reset_input_buffer()
-                s.write(b"AT+DEVCONINFO\r")
-                time.sleep(1.2)
-                raw = s.read(8192).decode("latin-1", "ignore")
-            info = _parse_devconinfo(raw)
-            if info.get("MODEL") or "DEVCONINFO" in raw:
-                return {"ok": True, "port": dev, "info": info, "raw": raw.strip()[:2000]}
-            last = raw.strip()
+            with serial.Serial(dev, 115200, timeout=1) as s:
+                try:
+                    s.dtr = True
+                    s.rts = True
+                except Exception:
+                    pass
+                rec["at"] = _at_query(s, "AT", 1.0).strip()
+                _at_query(s, "ATE0", 0.5)
+                devcon = _at_query(s, "AT+DEVCONINFO", 3.0)
+                extra = ""
+                if "DEVCONINFO" not in devcon and "MODEL" not in devcon:
+                    extra = (_at_query(s, "AT+CGMM", 1.0) + "\n"
+                             + _at_query(s, "ATI", 1.0) + "\n"
+                             + _at_query(s, "AT+GMM", 1.0))
+                rec["raw"] = (devcon + "\n" + extra).strip()[:1200]
+            info = _parse_devconinfo(devcon)
+            if not info.get("MODEL"):
+                # fall back to a plain model string from CGMM/ATI/GMM
+                for line in rec["raw"].splitlines():
+                    t = line.strip()
+                    if t and t.upper() not in ("OK", "ERROR") and not t.upper().startswith("AT") \
+                       and re.search(r"[A-Za-z].*\d|\d.*[A-Za-z]", t) and len(t) <= 40:
+                        info.setdefault("MODEL", t)
+                        break
+            if info.get("MODEL"):
+                return {"ok": True, "port": dev, "info": info, "raw": rec["raw"]}
+            attempts.append(rec)
         except Exception as e:
-            last = str(e)
+            rec["error"] = str(e)
+            attempts.append(rec)
             continue
-    return {"ok": False, "error": ("Found a port but couldn't read device info "
-            "(phone may be locked, or this firmware restricts AT access). " + last[:160])}
+    return {"ok": False,
+            "error": "Found port(s) but no model came back (locked phone, wrong port, or firmware restricts AT).",
+            "attempts": attempts, "ports": ports}
 
 
 # ---- HTTP server -------------------------------------------------------------
@@ -418,6 +476,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(samsung_at_read())
             except Exception as e:
                 return self._json({"ok": False, "error": str(e)}, 500)
+        if path == "/api/ports":
+            return self._json({"ok": True, "ports": list_serial_ports()})
         if path == "/api/scan":
             try:
                 return self._json({"ok": True, "devices": scan()})
