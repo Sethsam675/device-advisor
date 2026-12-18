@@ -867,12 +867,30 @@ $("agentSamsung").addEventListener("click", async ()=>{
     const dev = { brand:"Samsung", device_name: model, model: model, serial: sn,
                   chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
                   android: andr, security_patch: patch, user_name:"", raw: info };
+    const verParts = (ver||"").split("/");
+    const ap = verParts[0]||"";
+    const bit = ap.length>=5 ? ap[ap.length-5] : "";
+    const rows = [
+      ["Model", model],
+      ["CSC", info.PRD||""],
+      ["AP version", ap],
+      ["CSC version", verParts[1]||""],
+      ["Bit", bit],
+      ["Android version", andr],
+      ["Security patch (approx)", patch],
+      ["IMEI", imei],
+      ["Serial", sn],
+      ["SIM lock", info.LOCK||""],
+      ["Country", info.CC||""],
+      ["MCC / MNC", (info.MCC||info.MNC)?((info.MCC||"")+" / "+(info.MNC||"")):""],
+      ["USB mode", info.CON||""],
+      ["Unique number", info.UN||""]
+    ].filter(([k,v])=>v!=="" && v!=null);
     $("agentResult").innerHTML = `<div class="tool">
       <h4>Samsung ${esc(model||"(model not returned)")} <span class="badge b-ok">read via MTP modem</span></h4>
-      <div class="meta">${andr?('Android '+esc(andr)+' · '):''}${patch?('patch ≈ '+esc(patch)+' · '):''}${ver?('firmware '+esc(ver)):''}</div>
-      <div class="meta">${imei?('IMEI '+esc(imei)+' · '):''}${sn?('SN '+esc(sn)):''}</div>
-      <p class="small muted">Read-only identification over the Samsung modem port — no debugging needed.
-      Android &amp; patch are decoded from the firmware (patch month is approximate).</p>
+      <div class="kv small" style="margin-top:8px">${rows.map(([k,v])=>`<div>${esc(k)}</div><div>${esc(String(v))}</div>`).join("")}</div>
+      <p class="small muted" style="margin-top:8px">Read-only over the Samsung modem port — no debugging.
+      Android is decoded from firmware; the patch month is approximate.</p>
       <details style="margin-top:4px"><summary class="small muted">All fields read (${Object.keys(info).length})</summary>
         <div class="kv small" style="margin-top:6px">${Object.entries(info).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(String(v))}</div>`).join("")}</div></details>
       <details style="margin-top:4px"><summary class="small muted">Full raw reply — screenshot &amp; send me this</summary>
