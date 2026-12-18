@@ -340,6 +340,31 @@ def _parse_devconinfo(raw):
     return info
 
 
+def _decode_samsung_fw(ver):
+    """From a Samsung AP/PDA build (e.g. A325FXXSCDYB2) derive the Android
+    version and an approximate build date (YYYY-MM). The build date approximates
+    the security-patch month (can differ by ~a month); the Android letter is
+    reliable. Returns (android, yyyy_mm)."""
+    if not ver:
+        return ("", "")
+    ap = re.sub(r"[^A-Z0-9]", "", ver.split("/")[0].strip().upper())
+    if len(ap) < 4:
+        return ("", "")
+    andr_c, year_c, month_c = ap[-4], ap[-3], ap[-2]
+    android = ""
+    if "A" <= andr_c <= "Z":
+        v = ord(andr_c) - ord("A") + 10          # A=10, B=11, ... E=14 (Android 14)
+        if 10 <= v <= 20:
+            android = str(v)
+    date = ""
+    if "A" <= year_c <= "Z" and "A" <= month_c <= "L":
+        year = 2018 + (ord(year_c) - ord("R"))   # R=2018, S=2019 ... Y=2025
+        month = ord(month_c) - ord("A") + 1      # A=Jan ... L=Dec
+        if 2015 <= year <= 2035:
+            date = "%04d-%02d" % (year, month)
+    return (android, date)
+
+
 def list_serial_ports():
     try:
         from serial.tools import list_ports
@@ -425,8 +450,10 @@ def samsung_at_read():
                         model = t
                         break
             if model:
+                fw = info.get("VER") or info.get("SWVER") or ""
+                andr, patch = _decode_samsung_fw(fw)
                 return {"ok": True, "port": dev, "model": model,
-                        "firmware": info.get("VER") or info.get("SWVER") or "",
+                        "firmware": fw, "android": andr, "security_patch": patch,
                         "imei": info.get("IMEI") or "",
                         "sn": info.get("SN") or info.get("SERIAL") or info.get("SERIALNUM") or "",
                         "info": info, "raw": rec["raw"]}

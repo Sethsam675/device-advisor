@@ -850,13 +850,17 @@ $("agentSamsung").addEventListener("click", async ()=>{
     const ver = j.firmware || info.VER || "";
     const imei = j.imei || info.IMEI || "";
     const sn = j.sn || info.SN || "";
+    const andr = j.android || "";
+    const patch = j.security_patch || "";
     const dev = { brand:"Samsung", device_name: model, model: model, serial: sn,
                   chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
-                  android:"", security_patch:"", user_name:"", raw: info };
+                  android: andr, security_patch: patch, user_name:"", raw: info };
     $("agentResult").innerHTML = `<div class="tool">
       <h4>Samsung ${esc(model||"(model not returned)")} <span class="badge b-ok">read via MTP modem</span></h4>
-      <div class="meta">${ver?('firmware '+esc(ver)+' · '):''}${imei?('IMEI '+esc(imei)+' · '):''}${sn?('SN '+esc(sn)):''}</div>
-      <p class="small muted">Read-only identification over the Samsung modem port — no debugging needed.</p>
+      <div class="meta">${andr?('Android '+esc(andr)+' · '):''}${patch?('patch ≈ '+esc(patch)+' · '):''}${ver?('firmware '+esc(ver)):''}</div>
+      <div class="meta">${imei?('IMEI '+esc(imei)+' · '):''}${sn?('SN '+esc(sn)):''}</div>
+      <p class="small muted">Read-only identification over the Samsung modem port — no debugging needed.
+      Android &amp; patch are decoded from the firmware (patch month is approximate).</p>
       <button class="btn-primary btn-sm" id="useSamsung">Use for recommendation</button>
     </div>`;
     $("useSamsung").addEventListener("click", ()=>{
