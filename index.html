@@ -536,6 +536,12 @@ function updateModelHint(){
     hint.innerHTML = `<span class="badge b-ok">✓ ${esc(m.name)}</span> ${esc(m.soc||"")} · chipset → <b>${esc(chipLabel(m.chipset))}</b>`;
     const cs = document.getElementById("chipset"); if(cs) cs.value = m.chipset;
     const bo = document.getElementById("brandOverride"); if(bo && m.brand) bo.value = m.brand;
+    // reflect the resolved chipset in the detected card too
+    if(detected && detected.mode){
+      detected.chipGuess = m.chipset;
+      const dc = document.getElementById("deviceCard");
+      if(dc && !dc.classList.contains("hide")) renderDeviceKv();
+    }
   } else if(el.value.trim()){
     hint.innerHTML = '<span class="muted">No exact match in the model list — set the chipset below manually, or add the model in the Tool database tab.</span>';
   } else {
@@ -643,9 +649,10 @@ document.getElementById("forgetBtn").addEventListener("click", async ()=>{
 
 function hex(n){ return "0x"+n.toString(16).padStart(4,"0"); }
 
-function renderDevice(){
+function renderDeviceKv(){
   const d=detected;
   const kv=document.getElementById("deviceKv");
+  if(!kv) return;
   const dn = (d.deviceName && d.deviceName!=="—") ? d.deviceName : null;
   const rows = [
     ["Device name", dn ? esc(dn)
@@ -660,9 +667,14 @@ function renderDevice(){
     ["Manufacturer string", esc(d.manufacturer)],
     ["Serial", esc(d.serial)],
     ["USB ID", d.vid!=null ? (hex(d.vid)+" : "+hex(d.pid)) : (d.mode&&d.mode.id==="adb"?"(via ADB)":d.mode&&d.mode.id==="fastboot"?"(via Fastboot)":"—")],
-    ["Likely chipset", (!d.chipGuess||d.chipGuess==="auto")?"unknown (confirm below)":d.chipGuess]
+    ["Likely chipset", (!d.chipGuess||d.chipGuess==="auto")?"unknown (confirm below)":esc(chipLabel(d.chipGuess))]
   );
   kv.innerHTML = rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("");
+}
+
+function renderDevice(){
+  const d=detected;
+  renderDeviceKv();
   document.getElementById("modeBadges").innerHTML =
     `<span class="badge ${d.mode.cls}">${d.mode.label}</span>`;
   document.getElementById("deviceCard").classList.remove("hide");
@@ -881,6 +893,11 @@ function badgeClassForMode(mode){
   return "b-ok";
 }
 function useAgentDevice(dev){
+  let chip = dev.chipset || "auto";
+  if((!chip || chip==="auto") && dev.model && dev.model!=="—"){
+    const rm = resolveModel(dev.model);
+    if(rm) chip = rm.chipset;
+  }
   detected = {
     brandGuess: dev.brand || "Unknown",
     deviceName: dev.device_name || dev.model || "",
@@ -891,7 +908,7 @@ function useAgentDevice(dev){
     android: dev.android || "",
     securityPatch: dev.security_patch || "",
     mode: { id: dev.mode, label: dev.mode_label||dev.mode, cls: badgeClassForMode(dev.mode) },
-    chipGuess: dev.chipset || "auto",
+    chipGuess: chip,
     vid: (dev.raw && dev.raw.vid) ? parseInt(dev.raw.vid,16) : null,
     pid: (dev.raw && dev.raw.pid) ? parseInt(dev.raw.pid,16) : null
   };
