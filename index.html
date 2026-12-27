@@ -650,6 +650,10 @@ document.getElementById("connectBtn").addEventListener("click", async ()=>{
     document.getElementById("forgetBtn").disabled = false;
     // auto fastboot read
     if(mode.id==="fastboot"){ log("Fastboot detected — reading variables…"); await readFastboot(dev); }
+    if(vid===0x04e8 && typeof agentBase!=="undefined" && agentBase && mode.id!=="fastboot"){
+      log("Samsung detected — reading full info over the modem port…");
+      window.__autoSamsung = true; $("agentSamsung").click();
+    }
   }catch(e){
     log("No device selected or access denied. ("+e.message+")");
   }
@@ -681,7 +685,14 @@ function renderDeviceKv(){
   if(d.model && d.model!=="—" && d.model!==dn) rows.push(["Model", esc(d.model)]);
   if(d.userName) rows.push(["Name set on phone", esc(d.userName)]);
   if(d.android) rows.push(["Android version", esc(d.android)]);
-  if(d.securityPatch) rows.push(["Security patch", esc(d.securityPatch)]);
+  if(d.securityPatch) rows.push(["Security patch", esc(d.securityPatch)+(d.mode&&d.mode.id==="mtp-at"?' <span class="muted">(≈ from firmware)</span>':'')]);
+  const x=d.extra||{};
+  if(x.csc) rows.push(["CSC", esc(x.csc)]);
+  if(x.firmware) rows.push(["AP version", esc(x.firmware)]);
+  if(x.bit) rows.push(["Bit", esc(x.bit)]);
+  if(x.imei) rows.push(["IMEI", esc(x.imei)]);
+  if(x.simlock) rows.push(["SIM lock", esc(x.simlock)]);
+  if(x.country) rows.push(["Country", esc(x.country)]);
   rows.push(
     ["Manufacturer string", esc(d.manufacturer)],
     ["Serial", esc(d.serial)],
@@ -895,11 +906,14 @@ $("agentSamsung").addEventListener("click", async ()=>{
     const sn = j.sn || info.SN || "";
     const andr = j.android || "";
     const patch = j.security_patch || "";
-    const dev = { brand:"Samsung", device_name: model, model: model, serial: sn,
-                  chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
-                  android: andr, security_patch: patch, user_name:"", raw: info };
     const verParts = (ver||"").split("/");
     const ap = verParts[0]||"";
+    const dev = { brand:"Samsung", device_name: model, model: model, serial: sn,
+                  chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
+                  android: andr, security_patch: patch, user_name:"",
+                  extra: { csc: info.PRD||"", bit: (ap.length>=5?ap[ap.length-5]:""), imei: imei,
+                           firmware: ap, simlock: info.LOCK||"", country: info.CC||"" },
+                  raw: (detected && detected.vid!=null) ? {vid:"0x"+detected.vid.toString(16), pid:"0x"+(detected.pid||0).toString(16)} : {} };
     const bit = ap.length>=5 ? ap[ap.length-5] : "";
     const rows = [
       ["Model", model],
@@ -907,7 +921,7 @@ $("agentSamsung").addEventListener("click", async ()=>{
       ["AP version", ap],
       ["CSC version", verParts[1]||""],
       ["Bit", bit],
-      ["Android version", andr],
+      ["Android version", andr || "not in modem data — read via ADB"],
       ["Security patch (approx)", patch],
       ["IMEI", imei],
       ["Serial", sn],
@@ -921,7 +935,7 @@ $("agentSamsung").addEventListener("click", async ()=>{
       <h4>Samsung ${esc(model||"(model not returned)")} <span class="badge b-ok">read via MTP modem</span></h4>
       <div class="kv small" style="margin-top:8px">${rows.map(([k,v])=>`<div>${esc(k)}</div><div>${esc(String(v))}</div>`).join("")}</div>
       <p class="small muted" style="margin-top:8px">Read-only over the Samsung modem port — no debugging.
-      Android is decoded from firmware; the patch month is approximate.</p>
+      Patch month is decoded from the firmware (approximate).</p>
       <details style="margin-top:4px"><summary class="small muted">All fields read (${Object.keys(info).length})</summary>
         <div class="kv small" style="margin-top:6px">${Object.entries(info).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(String(v))}</div>`).join("")}</div></details>
       <details style="margin-top:4px"><summary class="small muted">Full raw reply — screenshot &amp; send me this</summary>
@@ -933,6 +947,7 @@ $("agentSamsung").addEventListener("click", async ()=>{
       useAgentDevice(dev);
       updateModelHint();
     });
+    if(window.__autoSamsung){ window.__autoSamsung=false; $("useSamsung").click(); }
   }catch(e){
     $("agentResult").innerHTML = '<p class="muted small">Read failed: '+esc(e.message)+
       ' — if the app is on https, open it from the agent URL instead.</p>';
@@ -999,6 +1014,7 @@ function useAgentDevice(dev){
     manufacturer: dev.brand || "—",
     android: dev.android || "",
     securityPatch: dev.security_patch || "",
+    extra: dev.extra || {},
     mode: { id: dev.mode, label: dev.mode_label||dev.mode, cls: badgeClassForMode(dev.mode) },
     chipGuess: chip,
     vid: (dev.raw && dev.raw.vid) ? parseInt(dev.raw.vid,16) : null,

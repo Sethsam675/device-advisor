@@ -451,9 +451,11 @@ def samsung_at_read():
                         break
             if model:
                 fw = info.get("VER") or info.get("SWVER") or ""
-                andr, patch = _decode_samsung_fw(fw)
+                _unused, patch = _decode_samsung_fw(fw)
+                # Android version is NOT reliably encoded in the build string
+                # (verified wrong on SM-A055F: decoded 13, real 15), so don't guess.
                 return {"ok": True, "port": dev, "model": model,
-                        "firmware": fw, "android": andr, "security_patch": patch,
+                        "firmware": fw, "android": "", "security_patch": patch,
                         "imei": info.get("IMEI") or "",
                         "sn": info.get("SN") or info.get("SERIAL") or info.get("SERIALNUM") or "",
                         "info": info, "raw": rec["raw"]}
