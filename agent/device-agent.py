@@ -475,15 +475,24 @@ def samsung_at_read():
                 mm = re.search(r"\b((?:SM|GT|SCV|SCG|SC)-[A-Z0-9]+)\b", blob)
                 if mm:
                     model = mm.group(1)
-                # Firmware (AP version): a Samsung build token. Prefer one that starts
-                # with the model root (A055F from SM-A055F); else a generic build shape.
+                # Firmware (AP version): a Samsung build token. This is the most
+                # reliable field — AT+CGMR often answers even when the model/IMEI
+                # commands are blocked by the whitelist. Prefer a token starting with
+                # the model root (A055F from SM-A055F); else a generic build shape.
                 root = re.sub(r"^(SM|GT|SCV|SCG|SC)-", "", model) if model else ""
                 fwm = (re.search(r"\b(" + re.escape(root) + r"[A-Z0-9]{5,10})\b", blob)
                        if root else None)
                 if not fwm:
-                    fwm = re.search(r"\b([A-Z]\d{3}[A-Z]{1,2}[A-Z0-9]{5,9})\b", blob)
+                    fwm = re.search(r"\b([A-Z]\d{3}[A-Z][A-Z0-9]{5,10})\b", blob)
                 if fwm:
                     fw = fwm.group(1)
+                # When the model command was blocked but firmware came back, derive the
+                # model from the firmware prefix: A055FXXSKDZK1 -> A055F -> SM-A055F.
+                if not model and fw:
+                    rm = re.match(r"^([A-Z]\d{3}[A-Z])", fw)
+                    if rm:
+                        model = "SM-" + rm.group(1)
+                        src = "fw-derived"
                 # Firmware build date, when AT+CGMR appends one (e.g. 2026/11/13 05:48).
                 dm = re.search(r"\b(\d{4})[/-](\d{2})[/-](\d{2})\b", rec["raw"])
                 if dm:
