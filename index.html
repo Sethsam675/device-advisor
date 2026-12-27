@@ -882,8 +882,12 @@ $("agentSamsung").addEventListener("click", async ()=>{
     const r = await fetch(agentBase+"/api/samsung");
     const j = await r.json();
     if(!j.ok){
-      let html = '<p class="muted small">'+esc(j.error||"Couldn’t read.")+
+      let html = '<p class="'+(j.blocked?'small':'muted small')+'" '+(j.blocked?'style="color:var(--warn,#e0a44a)"':'')+'>'+esc(j.error||"Couldn’t read.")+
         (j.need==="pyserial"?' (install it: <code>pip install pyserial</code>, or rebuild the exe)':'')+'</p>';
+      if(j.blocked){
+        html += '<p class="small" style="margin-top:6px">This phone is a <b>MediaTek</b> model, so the exact model, chipset, Android version and security patch can be read below the lock in <b>BROM mode</b>. '+
+          'Switch the phone to BROM/Preloader mode, then click <b>Read MediaTek (BROM)</b>.</p>';
+      }
       if(j.ports && j.ports.length){
         html += '<div class="small muted" style="margin-top:6px"><b>COM ports seen:</b><br>'+
           j.ports.map(p=>esc(p.device+"  "+(p.desc||"")+(p.vid?("  ["+p.vid.toString(16)+":"+(p.pid||0).toString(16)+"]"):""))).join("<br>")+'</div>';

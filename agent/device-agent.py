@@ -379,6 +379,18 @@ def list_serial_ports():
     return out
 
 
+def _clean_at(raw):
+    """Pull the useful line out of an AT reply, dropping echo/OK/ERROR noise."""
+    for line in (raw or "").splitlines():
+        t = line.strip()
+        if not t or t.upper() in ("OK", "ERROR") or t.upper().startswith("AT"):
+            continue
+        if "CME ERROR" in t.upper() or "NOT_ALLOWED" in t.upper():
+            continue
+        return t
+    return ""
+
+
 def _at_query(ser, cmd, wait=1.5):
     """Send one AT command, accumulate the reply for `wait` seconds."""
     import time
@@ -433,30 +445,40 @@ def samsung_at_read():
                 rec["at"] = _at_query(s, "AT", 1.0).strip()
                 _at_query(s, "ATE0", 0.5)
                 devcon = _at_query(s, "AT+DEVCONINFO", 3.0)
-                extra = ""
-                if "DEVCONINFO" not in devcon and "MODEL" not in devcon:
-                    extra = (_at_query(s, "AT+CGMM", 1.0) + "\n"
-                             + _at_query(s, "ATI", 1.0) + "\n"
-                             + _at_query(s, "AT+GMM", 1.0))
-                rec["raw"] = (devcon + "\n" + extra).strip()[:6000]
+                blocked = bool(re.search(r"NOT_ALLOWED|CME ERROR|PACM", devcon, re.I))
+                rec["blocked"] = blocked
+                # Fallback: basic 3GPP identity commands. These are in Samsung's AT
+                # whitelist far more often than the proprietary DEVCONINFO, so a newer
+                # phone (A05 on a 2026 patch) that refuses DEVCONINFO may still answer
+                # these. Read-only; they change nothing on the phone.
+                basics = {}
+                if "DEVCONINFO" not in devcon and "MODEL" not in devcon and "MN(" not in devcon:
+                    for label, cmd in (("model", "AT+CGMM"), ("model2", "AT+GMM"),
+                                       ("imei", "AT+CGSN"), ("fw", "AT+CGMR"),
+                                       ("fw2", "AT+GMR"), ("maker", "AT+CGMI"),
+                                       ("ident", "ATI")):
+                        basics[label] = _clean_at(_at_query(s, cmd, 1.2))
+                rec["raw"] = (devcon + "\n" + "\n".join(
+                    f"{k}: {v}" for k, v in basics.items() if v)).strip()[:6000]
             info = _parse_devconinfo(devcon)
             # Samsung DEVCONINFO uses MN() for the model number (not MODEL()).
             model = info.get("MODEL") or info.get("MN") or info.get("MODEL_NAME") or ""
-            if not model:
-                for line in rec["raw"].splitlines():
-                    t = line.strip()
-                    if t and t.upper() not in ("OK", "ERROR") and not t.upper().startswith("AT") \
-                       and re.search(r"[A-Za-z].*\d|\d.*[A-Za-z]", t) and len(t) <= 40:
-                        model = t
-                        break
+            src = "devconinfo"
+            if not model and basics:
+                model = basics.get("model") or basics.get("model2") or basics.get("ident") or ""
+                # CGMM sometimes returns a marketing name; keep only an SM-/GT- code if present
+                m2 = re.search(r"\b((?:SM|GT|SCV|SCG|SC)-[A-Z0-9]+)\b", rec["raw"], re.I)
+                if m2:
+                    model = m2.group(1).upper()
+                src = "basic-3gpp"
             if model:
-                fw = info.get("VER") or info.get("SWVER") or ""
+                fw = info.get("VER") or info.get("SWVER") or (basics.get("fw") or basics.get("fw2") if basics else "")
                 _unused, patch = _decode_samsung_fw(fw)
                 # Android version is NOT reliably encoded in the build string
                 # (verified wrong on SM-A055F: decoded 13, real 15), so don't guess.
-                return {"ok": True, "port": dev, "model": model,
+                return {"ok": True, "port": dev, "model": model, "source": src,
                         "firmware": fw, "android": "", "security_patch": patch,
-                        "imei": info.get("IMEI") or "",
+                        "imei": info.get("IMEI") or (basics.get("imei") if basics else "") or "",
                         "sn": info.get("SN") or info.get("SERIAL") or info.get("SERIALNUM") or "",
                         "info": info, "raw": rec["raw"]}
             attempts.append(rec)
@@ -464,8 +486,17 @@ def samsung_at_read():
             rec["error"] = str(e)
             attempts.append(rec)
             continue
-    return {"ok": False,
-            "error": "Found port(s) but no model came back (locked phone, wrong port, or firmware restricts AT).",
+    blocked_any = any(a.get("blocked") for a in attempts)
+    if blocked_any:
+        err = ("The phone answered but blocked the info command "
+               "(+CME Error / NOT_ALLOWED). Newer Samsung firmware restricts AT reads "
+               "on the open modem port. If you can reach Settings, turn on Developer "
+               "options \u2192 '3GPP AT commands' and retry. For a locked phone, use the "
+               "chipset read instead (this model reads over MediaTek BROM).")
+    else:
+        err = ("Found port(s) but no model came back (locked phone, wrong port, or "
+               "firmware restricts AT).")
+    return {"ok": False, "error": err, "blocked": blocked_any,
             "attempts": attempts, "ports": ports}
 
 
