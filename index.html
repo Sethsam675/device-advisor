@@ -689,6 +689,7 @@ function renderDeviceKv(){
   const x=d.extra||{};
   if(x.csc) rows.push(["CSC", esc(x.csc)]);
   if(x.firmware) rows.push(["AP version", esc(x.firmware)]);
+  if(x.builddate) rows.push(["Firmware date", esc(x.builddate)]);
   if(x.bit) rows.push(["Bit", esc(x.bit)]);
   if(x.imei) rows.push(["IMEI", esc(x.imei)]);
   if(x.simlock) rows.push(["SIM lock", esc(x.simlock)]);
@@ -916,7 +917,8 @@ $("agentSamsung").addEventListener("click", async ()=>{
                   chipset:"auto", mode:"mtp-at", mode_label:"Samsung MTP (AT read)",
                   android: andr, security_patch: patch, user_name:"",
                   extra: { csc: info.PRD||"", bit: (ap.length>=5?ap[ap.length-5]:""), imei: imei,
-                           firmware: ap, simlock: info.LOCK||"", country: info.CC||"" },
+                           firmware: ap, builddate: j.build_date||"",
+                           simlock: info.LOCK||"", country: info.CC||"" },
                   raw: (detected && detected.vid!=null) ? {vid:"0x"+detected.vid.toString(16), pid:"0x"+(detected.pid||0).toString(16)} : {} };
     const bit = ap.length>=5 ? ap[ap.length-5] : "";
     const rows = [
@@ -925,6 +927,7 @@ $("agentSamsung").addEventListener("click", async ()=>{
       ["AP version", ap],
       ["CSC version", verParts[1]||""],
       ["Bit", bit],
+      ["Firmware date", j.build_date||""],
       ["Android version", andr || "not in modem data — read via ADB"],
       ["Security patch (approx)", patch],
       ["IMEI", imei],

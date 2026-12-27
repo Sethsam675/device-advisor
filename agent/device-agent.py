@@ -453,32 +453,54 @@ def samsung_at_read():
                 # these. Read-only; they change nothing on the phone.
                 basics = {}
                 if "DEVCONINFO" not in devcon and "MODEL" not in devcon and "MN(" not in devcon:
-                    for label, cmd in (("model", "AT+CGMM"), ("model2", "AT+GMM"),
-                                       ("imei", "AT+CGSN"), ("fw", "AT+CGMR"),
-                                       ("fw2", "AT+GMR"), ("maker", "AT+CGMI"),
-                                       ("ident", "ATI")):
-                        basics[label] = _clean_at(_at_query(s, cmd, 1.2))
+                    # Read-only identity commands. Serial replies can arrive late and
+                    # cross into the next read, so we DON'T trust the per-command label;
+                    # everything is captured into one blob and parsed by pattern below.
+                    for cmd in ("AT+CGMM", "AT+CGSN", "AT+CGMR", "AT+GMR", "ATI"):
+                        r = _at_query(s, cmd, 1.5)
+                        if r.strip():
+                            basics[cmd] = r.strip()
                 rec["raw"] = (devcon + "\n" + "\n".join(
                     f"{k}: {v}" for k, v in basics.items() if v)).strip()[:6000]
             info = _parse_devconinfo(devcon)
             # Samsung DEVCONINFO uses MN() for the model number (not MODEL()).
             model = info.get("MODEL") or info.get("MN") or info.get("MODEL_NAME") or ""
             src = "devconinfo"
+            fw = info.get("VER") or info.get("SWVER") or ""
+            bdate = ""
             if not model and basics:
-                model = basics.get("model") or basics.get("model2") or basics.get("ident") or ""
-                # CGMM sometimes returns a marketing name; keep only an SM-/GT- code if present
-                m2 = re.search(r"\b((?:SM|GT|SCV|SCG|SC)-[A-Z0-9]+)\b", rec["raw"], re.I)
-                if m2:
-                    model = m2.group(1).upper()
                 src = "basic-3gpp"
+                blob = rec["raw"].upper()
+                # Model: an SM-/GT- code anywhere in the replies.
+                mm = re.search(r"\b((?:SM|GT|SCV|SCG|SC)-[A-Z0-9]+)\b", blob)
+                if mm:
+                    model = mm.group(1)
+                # Firmware (AP version): a Samsung build token. Prefer one that starts
+                # with the model root (A055F from SM-A055F); else a generic build shape.
+                root = re.sub(r"^(SM|GT|SCV|SCG|SC)-", "", model) if model else ""
+                fwm = (re.search(r"\b(" + re.escape(root) + r"[A-Z0-9]{5,10})\b", blob)
+                       if root else None)
+                if not fwm:
+                    fwm = re.search(r"\b([A-Z]\d{3}[A-Z]{1,2}[A-Z0-9]{5,9})\b", blob)
+                if fwm:
+                    fw = fwm.group(1)
+                # Firmware build date, when AT+CGMR appends one (e.g. 2026/11/13 05:48).
+                dm = re.search(r"\b(\d{4})[/-](\d{2})[/-](\d{2})\b", rec["raw"])
+                if dm:
+                    bdate = f"{dm.group(1)}-{dm.group(2)}-{dm.group(3)}"
+            # IMEI: a bare 15-digit number anywhere in the replies (from AT+CGSN).
+            imei = info.get("IMEI") or ""
+            if not imei:
+                im = re.search(r"\b(\d{15})\b", rec.get("raw", ""))
+                if im:
+                    imei = im.group(1)
             if model:
-                fw = info.get("VER") or info.get("SWVER") or (basics.get("fw") or basics.get("fw2") if basics else "")
                 _unused, patch = _decode_samsung_fw(fw)
                 # Android version is NOT reliably encoded in the build string
                 # (verified wrong on SM-A055F: decoded 13, real 15), so don't guess.
                 return {"ok": True, "port": dev, "model": model, "source": src,
                         "firmware": fw, "android": "", "security_patch": patch,
-                        "imei": info.get("IMEI") or (basics.get("imei") if basics else "") or "",
+                        "build_date": bdate, "imei": imei,
                         "sn": info.get("SN") or info.get("SERIAL") or info.get("SERIALNUM") or "",
                         "info": info, "raw": rec["raw"]}
             attempts.append(rec)
