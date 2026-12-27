@@ -803,6 +803,17 @@ document.getElementById("advBtn").addEventListener("click", async ()=>{
 let agentBase = null;
 const $ = id => document.getElementById(id);
 
+// When the page is served by the agent itself (local, Codespaces, etc.), talk to the same origin.
+(function(){
+  try{
+    const u=$("agentUrl");
+    if(location.protocol.startsWith("http") && !/github\.io$/i.test(location.hostname)){
+      u.value = location.origin;
+      setTimeout(()=>$("agentProbe").click(), 300);   // auto-connect
+    }
+  }catch(e){}
+})();
+
 $("agentProbe").addEventListener("click", async ()=>{
   const url = $("agentUrl").value.replace(/\/+$/,"");
   $("agentInfo").textContent = "Probing "+url+" …";
