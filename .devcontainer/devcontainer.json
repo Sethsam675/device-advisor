@@ -1,0 +1,20 @@
+{
+  "name": "Device Advisor",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "lts" }
+  },
+  "postCreateCommand": "pip install --user pyserial",
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": { "label": "Device Advisor agent + web app", "onAutoForward": "openPreview" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "esbenp.prettier-vscode"]
+    },
+    "codespaces": {
+      "openFiles": ["README.md", "agent/device-agent.py", "index.html"]
+    }
+  }
+}
