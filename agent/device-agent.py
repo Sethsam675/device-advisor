@@ -534,12 +534,26 @@ def samsung_at_read():
 # ---- MediaTek BROM read (read-only, via mtkclient) --------------------------
 # Wraps the open-source mtkclient to identify a MediaTek phone in BROM/Preloader
 # mode and read device info (chipset, and build.prop fields where available).
-# READ-ONLY identification. Install: pip install mtkclient  (+ a libusb/WinUSB
-# driver for the MediaTek BROM port via Zadig on Windows).
+# READ-ONLY identification. Install (Windows): git clone bkerler/mtkclient, then
+# `pip install .` for the `mtk` command, plus the UsbDk driver for the BROM port
+# (VID 0x0E8D, PID 0x0003). See build/mediatek-brom-setup.md.
 def _mtk_cmd():
+    # 1) a `mtk`/`mtkclient` console command on PATH (pip install .)
     for c in ("mtk", "mtkclient"):
         if shutil.which(c):
             return [c]
+    # 2) a cloned repo: run `python mtk.py` from it. Look next to the app, in a
+    #    ./mtkclient subfolder, the user's home, or a MTKCLIENT_DIR override.
+    cands = []
+    env = os.environ.get("MTKCLIENT_DIR")
+    if env:
+        cands.append(env)
+    cands += [os.path.join(app_dir(), "mtkclient"), app_dir(),
+              os.path.join(os.path.expanduser("~"), "mtkclient")]
+    for d in cands:
+        script = os.path.join(d, "mtk.py")
+        if os.path.isfile(script):
+            return [sys.executable, script]
     return None
 
 

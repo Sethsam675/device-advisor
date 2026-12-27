@@ -338,12 +338,14 @@
       <p class="small">Reads the exact model, chipset, Android version and security patch off a locked
       MediaTek phone by reading its flash in BROM mode. Read-only.</p>
       <ol class="small">
-        <li>Install it: <code>pip install mtkclient</code></li>
-        <li>Install the BROM USB driver: use <b>Zadig</b> to set the MediaTek port (USB\VID_0E8D) to
-        <b>libusb-win32</b> / WinUSB.</li>
+        <li>Install it: <code>git clone https://github.com/bkerler/mtkclient</code>, then inside the folder
+        <code>pip install -r requirements.txt</code> and <code>pip install .</code></li>
+        <li>Install the BROM USB driver: <b>UsbDk</b> (64-bit .msi from daynix/UsbDk releases).
+        Test with <code>UsbDkController -n</code> — you should see VID 0x0E8D, PID 0x0003.</li>
         <li>Put the phone in <b>BROM / Preloader</b> mode (power off, then key combo or test point).</li>
         <li>Click <b>Read MediaTek (BROM)</b>.</li>
       </ol>
+      <p class="small muted">Full steps: <code>build/mediatek-brom-setup.md</code> in the repo.</p>
       <p class="small muted">This is the read-only diagnosis layer — it identifies the phone and its exact
       patch so you buy the right tool. It does not flash or unlock.</p>
 
